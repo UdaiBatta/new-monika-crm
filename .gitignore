@@ -1,0 +1,22 @@
+# secrets and local state
+.env
+*.env
+!*.env.example
+backups/
+*.sql
+*.sql.gz
+*.tar.gz
+site_config.json
+
+# node / rust / python
+node_modules/
+dist/
+target/
+.venv/
+__pycache__/
+*.pyc
+
+# editors / OS
+.vscode/
+.idea/
+Thumbs.db
