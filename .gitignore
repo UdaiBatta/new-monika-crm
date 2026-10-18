@@ -20,3 +20,6 @@ __pycache__/
 .vscode/
 .idea/
 Thumbs.db
+
+# runtime logs
+backend/logs/
