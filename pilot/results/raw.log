@@ -1,0 +1,109 @@
+Traceback (most recent call last):
+    throw(_("App {0} is not installed").format(app_name), AppNotInstalledError)
+frappe.exceptions.AppNotInstalledError: App scn_ab_crm_sales is not installed
+Traceback (most recent call last):
+NameError: name 'scn_ab_crm_sales' is not defined
+In [2]: RESULT|A|PASS|ERPNext CRM Settings enabled on the same site|
+RESULT|A|PASS|synthetic CRM lead created|CRM-LEAD-2026-00013
+RESULT|A|PASS|lead converts to a deal|CRM-DEAL-2026-00008
+RESULT|A|PASS|organization record created by conversion|
+RESULT|A|PASS|contact record created by conversion|
+RESULT|A|PASS|re-running conversion with 'Return Existing' does not create a second deal|CRM-DEAL-2026-00008
+RESULT|A|PASS|exactly one deal exists for the lead|deals=1
+RESULT|A|PASS|deal status can be moved along the pipeline|
+SUMMARY|A|8/8 checks passed
+RESULT|B|PASS|multi-line quotation (3 products) created and submitted|Quotation (SAL-QTN-2026-00001)
+RESULT|B|PASS|quotation total = 2x27500 + 14200 + 10x470 = 73,900 (before tax)|73900.0
+RESULT|B|PASS|quotation is addressed to the CRM deal|
+RESULT|B|PASS|quotation revised by cancel and amend|Quotation (SAL-QTN-2026-00001-1)
+RESULT|B|PASS|revised quotation keeps the lineage (amended_from) and a new total|SAL-QTN-2026-00001-1 total=74600.0
+RESULT|B|PASS|original revision is Cancelled and not orderable|
+RESULT|B|FAIL|accepted quotation converts to a submitted sales order (customer PO no recorded)|ValidationError: Frappe CRM data synchronization is not enabled on ERPNext. Contact System Manager of ERPNext.
+SUMMARY|B|6/7 checks passed
+In [2]: RESULT|A|PASS|ERPNext CRM Settings enabled on the same site|
+RESULT|A|PASS|synthetic CRM lead created|CRM-LEAD-2026-00014
+RESULT|A|PASS|lead converts to a deal|CRM-DEAL-2026-00009
+RESULT|A|PASS|organization record created by conversion|
+RESULT|A|PASS|contact record created by conversion|
+RESULT|A|PASS|re-running conversion with 'Return Existing' does not create a second deal|CRM-DEAL-2026-00009
+RESULT|A|PASS|exactly one deal exists for the lead|deals=1
+RESULT|A|PASS|deal status can be moved along the pipeline|
+SUMMARY|A|8/8 checks passed
+RESULT|B|PASS|multi-line quotation (3 products) created and submitted|Quotation (SAL-QTN-2026-00002)
+RESULT|B|PASS|quotation total = 2x27500 + 14200 + 10x470 = 73,900 (before tax)|73900.0
+RESULT|B|PASS|quotation is addressed to the CRM deal|
+RESULT|B|PASS|quotation revised by cancel and amend|Quotation (SAL-QTN-2026-00002-1)
+RESULT|B|PASS|revised quotation keeps the lineage (amended_from) and a new total|SAL-QTN-2026-00002-1 total=74600.0
+RESULT|B|PASS|original revision is Cancelled and not orderable|
+RESULT|B|PASS|accepted quotation converts to a submitted sales order (customer PO no recorded)|Sales Order (SAL-ORD-2026-00002)
+RESULT|B|PASS|sales order lines and total carried over from the revision|SAL-ORD-2026-00002 74600.0
+RESULT|B|PASS|customer was created from the CRM deal automatically|Synthetic Industries Pvt Ltd
+RESULT|B|PASS|quotation moved to Ordered|Ordered
+SUMMARY|B|10/10 checks passed
+In [2]: RESULT|D|PASS|supplier purchase order (3 products) created and submitted|Purchase Order (PUR-ORD-2026-00001)
+RESULT|D|PASS|receipt submits with NO serial information (internal IDs generated automatically)|MAT-PRE-2026-00001
+RESULT|D|PASS|stock on hand increased by 5 VFD, 3 PLC, 20 MCB|{'SYN-VFD-7K5': 5.0, 'SYN-PLC-40': 3.0, 'SYN-MCB-2P20': 20.0}
+RESULT|D|PASS|one unique Serial No per received unit (5 VFD), all Active in Stores|['SYN-VFD-00001', 'SYN-VFD-00002']
+RESULT|D|PASS|auto-generated IDs follow the item series (SYN-VFD-#####)|['SYN-VFD-00001']
+RESULT|D|PASS|purchase order progressed to fully received|To Bill
+SUMMARY|D|6/6 checks passed
+RESULT|C|PASS|a submitted sales order (from scenario B) is available|SAL-ORD-2026-00002
+RESULT|C|PASS|reserve VFD line: ERPNext picks 2 specific serials (FIFO)|
+RESULT|C|PASS|VFD reservation recorded against the order, based on serials|[{'name': 'MAT-SRE-2026-00001', 'reserved_qty': 2.0, 'reservation_based_on': 'Serial and Batch', 'status': 'Reserved'}]
+RESULT|C|PASS|exactly 2 distinct VFD serials are held for this order|['SYN-VFD-00001', 'SYN-VFD-00002']
+RESULT|C|PASS|units reserved for this order cannot be shipped on an unrelated delivery note|refused: SerialNoWarehouseError: Serial No <strong>SYN-VFD-00001</strong> is in warehouse <strong>Stores - MTC</strong> but is reserv
+RESULT|C|PASS|reserve one explicitly chosen PLC unit (SYN-PLC-00003)|
+RESULT|C|PASS|delivery note created from the sales order and submitted|Delivery Note (MAT-DN-2026-00001)
+RESULT|C|PASS|stock decreased: VFD 5->3, PLC 3->2, MCB 20->8|{'SYN-VFD-7K5': 3.0, 'SYN-PLC-40': 2.0, 'SYN-MCB-2P20': 8.0}
+RESULT|C|PASS|2 VFD serials are Delivered to the customer of the order|['SYN-VFD-00001', 'SYN-VFD-00002']
+RESULT|C|PASS|the reserved VFD units are the ones that shipped|['SYN-VFD-00001', 'SYN-VFD-00002']
+RESULT|C|PASS|the explicitly chosen PLC unit is the one that shipped|
+RESULT|C|PASS|warranty expiry set from the delivery date (item warranty 365 days)|2027-10-19
+RESULT|C|PASS|ledger quantity equals the count of active serials (SYN-VFD-7K5)|active=3 ledger=3.0 bin=3.0
+RESULT|C|PASS|ledger quantity equals the count of active serials (SYN-PLC-40)|active=2 ledger=2.0 bin=2.0
+RESULT|C|PASS|ledger quantity equals the count of active serials (SYN-MCB-2P20)|active=8 ledger=8.0 bin=8.0
+RESULT|C|PASS|sales order shows fully delivered|
+RESULT|C|PASS|an already delivered unit cannot be dispatched again|refused: ValidationError: You cannot outward following Serial No as either they are Delivered, Inactive or located in a differ
+SUMMARY|C|17/17 checks passed
+RESULT|G|PASS|customer return of one delivered unit accepted into the Returns warehouse|Delivery Note (MAT-DN-2026-00002)
+RESULT|G|PASS|returned unit is Active again, in Returns, with customer and warranty cleared|Active Returns - MTC cust=None warranty=None
+RESULT|G|FAIL|movement history of the unit: receipt in, delivery out, return in|[(None, None), ('Purchase Receipt', 'Inward'), ('Delivery Note', 'Outward'), ('Delivery Note', 'Inward')]
+RESULT|G|PASS|supplier of the unit is reachable through its receipt|MAT-PRE-2026-00001 Synthetic Supplier One
+RESULT|G|PASS|sales order of the unit is reachable through its delivery note|{'against_sales_order': 'SAL-ORD-2026-00002'}
+RESULT|G|PASS|customer of the unit is reachable through its delivery note|Synthetic Industries Pvt Ltd
+SUMMARY|G|5/6 checks passed
+In [2]: RESULT|G|PASS|movement history of the unit: receipt in, delivery out, return in (corrected query)|SYN-VFD-00001 [('Purchase Receipt', 'Inward'), ('Delivery Note', 'Outward'), ('Delivery Note', 'Inward')]
+SUMMARY|G|1/1 checks passed
+In [2]: RESULT|E|PASS|a submitted delivery note is available|MAT-DN-2026-00001
+RESULT|E|PASS|sales invoice created from the delivery note and submitted|Sales Invoice (ACC-SINV-2026-00001)
+RESULT|E|PASS|invoice bills only what stayed delivered (1 VFD + 1 PLC + 12 MCB = 47,100)|ACC-SINV-2026-00001 47100.0
+RESULT|E|PASS|invoice is fully outstanding before any payment|47100.0
+RESULT|E|PASS|invoice general-ledger entries balance (debit = credit)|debit=47100.0 credit=47100.0 lines=2
+RESULT|E|PASS|receivable (Debtors) debited with the invoice total|[{'account': 'Debtors - MTC', 'debit': 47100.0, 'credit': 0.0}]
+RESULT|E|PASS|partial payment of 20,000 recorded against the invoice|Payment Entry (ACC-PAY-2026-00001)
+RESULT|E|PASS|outstanding falls to 27,100 and status is Partly Paid|27100.0 Partly Paid
+RESULT|E|PASS|accounts-receivable report shows the outstanding balance of 27,100|{'invoiced': 47100.0, 'paid': 20000.0, 'outstanding': 27100.0}
+RESULT|E|PASS|whole ledger balances (total debit = total credit)|(300572.0, 300572.0)
+RESULT|E|PASS|no voucher is individually unbalanced|()
+RESULT|E|PASS|perpetual inventory is on (stock posts to the ledger)|Stock In Hand - MTC
+RESULT|E|PASS|stock-in-hand account equals the stock ledger value|account=113728.0 stock=113728.0
+RESULT|E|PASS|delivery posted cost of goods sold|59872.0
+[0;31mAttributeError[0m                            Traceback (most recent call last)
+[0;31mAttributeError[0m: 'AccountsSettings' object has no attribute 'acc_frozen_upto'
+In [2]: RESULT|E|PASS|a submitted delivery note is available|MAT-DN-2026-00001
+RESULT|E|PASS|sales invoice created from the delivery note and submitted|Sales Invoice (ACC-SINV-2026-00001)
+RESULT|E|PASS|invoice bills only what stayed delivered (1 VFD + 1 PLC + 12 MCB = 47,100)|ACC-SINV-2026-00001 47100.0
+RESULT|E|PASS|invoice is fully outstanding before any payment|47100.0
+RESULT|E|PASS|invoice general-ledger entries balance (debit = credit)|debit=47100.0 credit=47100.0 lines=2
+RESULT|E|PASS|receivable (Debtors) debited with the invoice total|[{'account': 'Debtors - MTC', 'debit': 47100.0, 'credit': 0.0}]
+RESULT|E|PASS|partial payment of 20,000 recorded against the invoice|Payment Entry (ACC-PAY-2026-00001)
+RESULT|E|PASS|outstanding falls to 27,100 and status is Partly Paid|27100.0 Partly Paid
+RESULT|E|PASS|accounts-receivable report shows the outstanding balance of 27,100|{'invoiced': 47100.0, 'paid': 20000.0, 'outstanding': 27100.0}
+RESULT|E|PASS|whole ledger balances (total debit = total credit)|(300572.0, 300572.0)
+RESULT|E|PASS|no voucher is individually unbalanced|()
+RESULT|E|PASS|perpetual inventory is on (stock posts to the ledger)|Stock In Hand - MTC
+RESULT|E|PASS|stock-in-hand account equals the stock ledger value|account=113728.0 stock=113728.0
+RESULT|E|PASS|delivery posted cost of goods sold|59872.0
+RESULT|E|PASS|posting into a frozen (closed) period is refused|refused: ValidationError: You are not authorized to add or update entries before 18-10-2026
+RESULT|E|PASS|payment can be cancelled and the receivable is restored|
+SUMMARY|E|16/16 checks passed

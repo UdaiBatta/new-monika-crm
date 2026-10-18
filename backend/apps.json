@@ -1,4 +1,14 @@
 [
-  { "url": "https://github.com/frappe/erpnext", "branch": "v16.51.1" },
-  { "url": "https://github.com/frappe/crm", "branch": "v1.88.0" }
+  {
+    "url": "https://github.com/frappe/erpnext",
+    "branch": "v16.51.1"
+  },
+  {
+    "url": "https://github.com/frappe/crm",
+    "branch": "v1.88.0"
+  },
+  {
+    "url": "https://github.com/resilient-tech/india-compliance",
+    "branch": "v16.10.1"
+  }
 ]
