@@ -25,9 +25,9 @@ Verdict scale: **PASS** all checks passed, **PARTIAL** safety held but behaviour
 5. **Security posture:** the WSL VM's Hyper-V firewall default is **Block** inbound, so the dev server (bound to all addresses, Werkzeug debugger on) is not reachable from other devices. Phone testing will need an explicit firewall rule; none was created.
 6. **Backup/restore proven** (`60-backup-restore-test.sh`): database and files backed up, a change made, restored, change gone, counts equal. Used once for real when the first India Compliance install attempt failed (WSL had shut down mid-install).
 7. **API smoke test** (`api_smoke.py`): 10/10, covering anonymous refusal, wrong password, session login, API-key authentication, and a sales-role user refused General Ledger access by the server.
+8. **OAuth 2 Authorization Code + PKCE (S256) works** for a public client with no secret (`oauth_pkce_test.py`, 11/11): code issued to the registered redirect only, state echoed, wrong verifier refused (HTTP 400), correct verifier gives access and refresh tokens, the token identifies the user and is still bound by that user's server-side permissions (General Ledger refused, HTTP 403), refresh works, a revoked token stops working (HTTP 401). This is the sign-in design for the Windows, Android and iOS apps.
 
 ## Not done in this milestone
-- OAuth 2 + PKCE exchange (API-key and session authentication were tested instead).
 - Maker's-serial field, parent link for cut pieces, reels, packs, panels (unresolved operational decisions; not built).
 - Any Windows, Android or iOS application.
 - Production-style serving and load; GST API features; India Compliance e-invoice/e-way bill.
