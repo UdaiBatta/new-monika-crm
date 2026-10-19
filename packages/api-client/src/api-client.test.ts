@@ -126,7 +126,7 @@ describe('FrappeClient', () => {
     const transport = vi.fn<Transport>(async () => json(200, { data: [{ total: 7 }] }))
     const client = new FrappeClient({ baseUrl: 'http://x', transport })
     expect(await client.count('Customer', [], [['customer_name', 'like', '%a%']])).toBe(7)
-    expect(decodeURIComponent(transport.mock.calls[0]![0])).toContain('count(name) as total')
+    expect(decodeURIComponent(transport.mock.calls[0]![0])).toContain('"COUNT":"name","as":"total"')
   })
 })
 
@@ -212,6 +212,14 @@ describe('SessionManager', () => {
     expect(await s.restore()).toBe('expired')
     expect(store.data['refresh_token::http://x']).toBeUndefined()
     expect(s.getState()).toEqual({ status: 'signed-out', reason: 'expired' })
+  })
+
+  it.each([400, 403])('treats HTTP %i from the token endpoint (what Frappe v16 sends for a revoked refresh token) as an ended session', async (status) => {
+    const transport: Transport = async () => new Response(JSON.stringify({ exc_type: 'PermissionError' }), { status })
+    const store = memoryStore({ 'refresh_token::http://x': 'REVOKED' })
+    const s = new SessionManager({ config: cfg, store, flow: flowOk, transport })
+    expect(await s.restore()).toBe('expired')
+    expect(store.data['refresh_token::http://x']).toBeUndefined()
   })
 
   it('keeps the stored token when the server is merely unreachable', async () => {

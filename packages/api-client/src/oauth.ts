@@ -62,14 +62,14 @@ export async function exchangeAuthorizationCode(
     { grant_type: 'authorization_code', code, redirect_uri: cfg.redirectUri, client_id: cfg.clientId, code_verifier: codeVerifier },
     transport,
   )
-  if (status !== 200) throw errorFromResponse(status === 400 ? 401 : status, body)
+  if (status !== 200) throw errorFromResponse(status === 400 || status === 403 ? 401 : status, body)
   return toTokenSet(body, now)
 }
 
-/** An invalid or revoked refresh token is reported as `unauthenticated` so the caller signs the user out. */
+/** An invalid or revoked refresh token is reported as `unauthenticated` so the caller signs the user out. Frappe v16 answers 400 or 403 here (verified live), never 401. */
 export async function refreshTokens(cfg: OAuthConfig, refreshToken: string, transport: Transport = defaultTransport, now: number = Date.now()): Promise<TokenSet> {
   const { status, body } = await postForm(cfg, TOKEN_PATH, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: cfg.clientId }, transport)
-  if (status !== 200) throw errorFromResponse(status === 400 ? 401 : status, body)
+  if (status !== 200) throw errorFromResponse(status === 400 || status === 403 ? 401 : status, body)
   return toTokenSet(body, now, refreshToken)
 }
 

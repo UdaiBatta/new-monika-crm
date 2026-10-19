@@ -23,3 +23,9 @@ Thumbs.db
 
 # runtime logs
 backend/logs/
+
+# local app config (created by scripts/provision-oauth-client)
+.env.local
+.env.*.local
+
+*.log

@@ -21,7 +21,7 @@ async function metric<T>(run: () => Promise<T>): Promise<Metric<T>> {
 }
 
 async function sum(c: FrappeClient, doctype: string, field: string, filters: [string, string, unknown][], signal?: AbortSignal): Promise<number> {
-  const rows = await c.list<{ total: number | null }>(doctype, { fields: [`sum(${field}) as total`], filters, pageLength: 1 }, signal)
+  const rows = await c.list<{ total: number | null }>(doctype, { fields: [{ SUM: field, as: 'total' }], filters, pageLength: 1 }, signal)
   return rows[0]?.total ?? 0
 }
 

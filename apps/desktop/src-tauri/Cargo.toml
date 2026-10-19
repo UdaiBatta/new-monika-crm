@@ -1,0 +1,30 @@
+[package]
+name = "monika-desktop"
+version = "0.1.0"
+description = "Monika Engineers CRM + ERP for Windows"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "monika_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+# network access goes through Rust, so the web view needs no CORS rules on the server;
+# "cookies" is for the one-time browser-style sign-in used to obtain the OAuth authorization code
+tauri-plugin-http = { version = "2", features = ["cookies"] }
+# the refresh token lives in Windows Credential Manager
+keyring = { version = "3", features = ["windows-native"] }
+serde = { version = "1", features = ["derive"] }
+
+[profile.dev]
+debug = 0 # smaller, faster builds on a memory-limited laptop
+
+[profile.release]
+strip = true
+panic = "abort"
+codegen-units = 4

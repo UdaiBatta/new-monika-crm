@@ -23,17 +23,17 @@ describe('list queries', () => {
   })
 
   it('searches several fields at once, pages from 1 and returns the total', async () => {
-    const { client, calls } = clientFor((url) => (url.includes('count(name)') ? json(200, { data: [{ total: 42 }] }) : json(200, { data: [row] })))
+    const { client, calls } = clientFor((url) => (decodeURIComponent(url).includes('"COUNT"') ? json(200, { data: [{ total: 42 }] }) : json(200, { data: [row] })))
     const page = await listCustomers(client, { search: 'alp', page: 3, pageSize: 20 })
     expect(page).toMatchObject({ total: 42, page: 3, pageSize: 20 })
-    const listCall = calls.find((c) => !c.includes('count(name)'))!
+    const listCall = calls.find((c) => !c.includes('"COUNT"'))!
     expect(listCall).toContain('limit_start=40')
     expect(listCall).toContain('%alp%')
     expect(listCall).toContain('"customer_name","like"')
   })
 
   it('refuses records that do not match what the app expects', async () => {
-    const { client } = clientFor((url) => (url.includes('count(name)') ? json(200, { data: [{ total: 1 }] }) : json(200, { data: [{ name: 'C1' }] })))
+    const { client } = clientFor((url) => (decodeURIComponent(url).includes('"COUNT"') ? json(200, { data: [{ total: 1 }] }) : json(200, { data: [{ name: 'C1' }] })))
     await expect(listCustomers(client, { page: 1, pageSize: 20 })).rejects.toMatchObject({ code: 'invalid_response' })
   })
 })

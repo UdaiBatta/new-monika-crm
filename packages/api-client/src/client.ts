@@ -13,7 +13,8 @@ export interface TokenProvider {
 export type FilterTuple = [field: string, operator: string, value: unknown] | [doctype: string, field: string, operator: string, value: unknown]
 
 export interface ListParams {
-  fields: readonly string[]
+  /** Plain field names, or Frappe v16 aggregate objects such as { COUNT: 'name', as: 'total' } (SQL strings are refused by the server). */
+  fields: readonly (string | Record<string, string>)[]
   filters?: readonly FilterTuple[]
   orFilters?: readonly FilterTuple[]
   orderBy?: string
@@ -122,7 +123,7 @@ export class FrappeClient {
   /** Number of records matching the filters. With or-filters it uses an aggregate list query (get_count has no or-filters). */
   async count(doctype: string, filters: readonly FilterTuple[] = [], orFilters: readonly FilterTuple[] = [], signal?: AbortSignal): Promise<number> {
     if (orFilters.length) {
-      const rows = await this.list<{ total: number }>(doctype, { fields: ['count(name) as total'], filters, orFilters, pageLength: 1 }, signal)
+      const rows = await this.list<{ total: number }>(doctype, { fields: [{ COUNT: 'name', as: 'total' }], filters, orFilters, pageLength: 1 }, signal)
       const total = rows[0]?.total
       if (typeof total !== 'number') throw new ApiError('invalid_response', 'Unexpected count response.')
       return total
