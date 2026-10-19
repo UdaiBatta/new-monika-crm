@@ -6,68 +6,72 @@
  *   MONIKA_LIVE_URL=http://127.0.0.1:8000 MONIKA_OAUTH_CLIENT_ID=... npm test --workspace @monika/desktop -- live
  */
 import { describe, expect, it } from 'vitest'
-import { ApiError, FrappeClient, PasswordSession, type CredentialAuth, type Transport } from '@monika/api-client'
-import { listCustomers, listDeals, listItems, listLeads, loadDashboard, stockForItems } from '@monika/domain'
+import { FrappeClient, PasswordSession, createFetchCredentials, type SecureStore } from '@monika/api-client'
+import { listCustomers, listDeals, listItems, listLeads, loadDashboard, lookupScanned, stockForItems } from '@monika/domain'
 
 const BASE = process.env['MONIKA_LIVE_URL']
 const USER = process.env['MONIKA_DEV_USER'] ?? ''
 const PASSWORD = process.env['MONIKA_DEV_PASSWORD'] ?? ''
 
-/** The same job the Windows layer does in Rust: post the credentials, keep the session id, attach it to requests. */
-function liveAuth() {
-  let sid: string | undefined
-  const auth: CredentialAuth = {
-    async login(req) {
-      const form: Record<string, string> = req.tmpId ? { tmp_id: req.tmpId, otp: req.otp ?? '' } : { usr: req.username ?? '', pwd: req.password ?? '' }
-      const res = await fetch(`${req.baseUrl}/api/method/login`, { method: 'POST', body: new URLSearchParams(form), redirect: 'manual' })
-      if (res.status === 401 || res.status === 403) throw new ApiError('unauthenticated', 'Incorrect username or password.')
-      const found = res.headers.getSetCookie().map((c) => /^sid=([A-Za-z0-9]+)/.exec(c)?.[1]).find((v) => v && v !== 'Guest')
-      if (!found) throw new ApiError('server', 'no session')
-      sid = found
-      return { status: 'ok' }
-    },
-    restore: async () => sid !== undefined,
-    async end(baseUrl, o) {
-      if (o.revoke && sid) await fetch(`${baseUrl}/api/method/logout`, { method: 'POST', headers: { cookie: `sid=${sid}` } })
-      sid = undefined
-    },
-  }
-  const transport: Transport = (url, init) => fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), ...(sid ? { cookie: `sid=${sid}` } : {}) } })
-  return { auth, transport, get sid() { return sid }, forget: () => (sid = undefined) }
+const memory = (): SecureStore & { data: Map<string, string> } => {
+  const data = new Map<string, string>()
+  return { data, get: async (k) => data.get(k) ?? null, set: async (k, v) => void data.set(k, v), delete: async (k) => void data.delete(k) }
 }
 
+/**
+ * This uses the shared fetch-based sign-in layer, the code the Android and iOS apps will run, against the real
+ * server. (The Windows app does the same job in Rust.)
+ */
 describe.skipIf(!BASE)('live backend (Frappe v16)', () => {
+  const sidKey = `sid::${BASE}`
+
+  function platform() {
+    const store = memory()
+    return { store, ...createFetchCredentials({ fetch, store }) }
+  }
+
   async function signedIn() {
-    const live = liveAuth()
-    const session = new PasswordSession({ baseUrl: BASE!, auth: live.auth, transport: live.transport })
+    const p = platform()
+    const session = new PasswordSession({ baseUrl: BASE!, auth: p.auth, transport: p.transport })
     await session.signIn(USER, PASSWORD)
-    return { session, live, client: new FrappeClient({ baseUrl: BASE!, transport: live.transport, tokens: session }) }
+    return { session, ...p, client: new FrappeClient({ baseUrl: BASE!, transport: p.transport, tokens: session }) }
   }
 
   it('signs in with username and password, restores, and sign-out ends the session on the server', async () => {
-    const { session, live } = await signedIn()
+    const { session, store, auth, transport } = await signedIn()
     expect(session.getState()).toMatchObject({ status: 'signed-in', user: { email: USER } })
-    const sid = live.sid!
-    const again = new PasswordSession({ baseUrl: BASE!, auth: live.auth, transport: live.transport })
+    const sid = store.data.get(sidKey)!
+    expect([...store.data.keys()]).toEqual([sidKey]) // only the session id is kept, no password
+    const again = new PasswordSession({ baseUrl: BASE!, auth, transport })
     expect(await again.restore()).toBe('restored')
     await again.signOut()
-    expect(live.sid).toBeUndefined()
+    expect(store.data.size).toBe(0)
     const afterwards = await fetch(`${BASE}/api/method/frappe.auth.get_logged_user`, { headers: { cookie: `sid=${sid}` } })
     expect(afterwards.status).toBe(401) // the old session id no longer works anywhere
   })
 
   it('refuses a wrong password', async () => {
-    const live = liveAuth()
-    const session = new PasswordSession({ baseUrl: BASE!, auth: live.auth, transport: live.transport })
-    await expect(session.signIn(USER, 'wrong-password')).rejects.toMatchObject({ code: 'unauthenticated' })
+    const p = platform()
+    const session = new PasswordSession({ baseUrl: BASE!, auth: p.auth, transport: p.transport })
+    await expect(session.signIn(USER, 'wrong-password')).rejects.toMatchObject({ code: 'unauthenticated', message: 'Incorrect username or password.' })
     expect(session.getState()).toEqual({ status: 'signed-out' })
+    expect(p.store.data.size).toBe(0)
   })
 
   it('a session the server has ended is reported as expired', async () => {
-    const { session, live, client } = await signedIn()
-    await fetch(`${BASE}/api/method/logout`, { method: 'POST', headers: { cookie: `sid=${live.sid}` } }) // revoked server-side
+    const { session, store, client } = await signedIn()
+    await fetch(`${BASE}/api/method/logout`, { method: 'POST', headers: { cookie: `sid=${store.data.get(sidKey)}` } }) // revoked server-side
     await expect(client.list('Customer', { fields: ['name'] })).rejects.toMatchObject({ code: 'unauthenticated' })
     expect(session.getState()).toEqual({ status: 'signed-out', reason: 'expired' })
+    expect(store.data.size).toBe(0)
+  })
+
+  it('writes work on this session without a CSRF token (Frappe issues none to API sessions) and respect permissions', async () => {
+    const { client } = await signedIn()
+    const made = await client.request<{ data: { name: string } }>('POST', '/api/resource/ToDo', { body: { description: 'auth-test (deleted again)' } })
+    expect(made.data.name).toBeTruthy()
+    await client.request('DELETE', `/api/resource/ToDo/${made.data.name}`)
+    await expect(client.request('POST', '/api/resource/GL Entry', { body: {} })).rejects.toMatchObject({ code: 'forbidden' })
   })
 
   it('every list screen query is accepted by the server, with a total, and search works', async () => {
@@ -99,5 +103,28 @@ describe.skipIf(!BASE)('live backend (Frappe v16)', () => {
     const d = await loadDashboard(client)
     expect(d.customers.ok).toBe(true)
     if (!d.receivables.ok) expect(d.receivables.error.code).toBe('forbidden')
+  })
+})
+
+describe.skipIf(!BASE || !process.env['MONIKA_STOCK_USER'])('live scan lookup (what the phone does)', () => {
+  async function as(user: string, password: string) {
+    const store = memory()
+    const { auth, transport } = createFetchCredentials({ fetch, store })
+    const session = new PasswordSession({ baseUrl: BASE!, auth, transport })
+    await session.signIn(user, password)
+    return new FrappeClient({ baseUrl: BASE!, transport, tokens: session })
+  }
+
+  it('resolves a real serial number, an item code and an unknown code for a stock user', async () => {
+    const client = await as(process.env['MONIKA_STOCK_USER']!, process.env['MONIKA_STOCK_PASSWORD']!)
+    const serial = await lookupScanned(client, 'SYN-VFD-00001')
+    expect(serial).toMatchObject({ kind: 'serial', serial: { name: 'SYN-VFD-00001', item_code: 'SYN-VFD-7K5' }, item: { item_code: 'SYN-VFD-7K5' } })
+    expect(await lookupScanned(client, 'SYN-VFD-7K5')).toMatchObject({ kind: 'item' })
+    expect(await lookupScanned(client, 'no-such-code')).toEqual({ kind: 'none', code: 'no-such-code' })
+  })
+
+  it('a sales user, who may not read serial numbers, is told so by the server', async () => {
+    const client = await as(USER, PASSWORD)
+    await expect(lookupScanned(client, 'SYN-VFD-00001')).rejects.toMatchObject({ code: 'forbidden' })
   })
 })

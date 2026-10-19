@@ -3,6 +3,8 @@ import {
   ApiError,
   FrappeClient,
   PasswordSession,
+  createFetchCredentials,
+  sidFromSetCookie,
   SessionManager,
   base64UrlEncode,
   codeChallengeS256,
@@ -187,14 +189,15 @@ describe('SessionManager', () => {
   it('lets the user abandon a sign-in that is waiting for the browser', async () => {
     const { transport } = fakeServer()
     let abandon: (e: Error) => void = () => undefined
+    let started = false
     const flow: AuthorizationFlow = {
-      obtainAuthorizationCode: () => new Promise((_, reject) => (abandon = reject)),
+      obtainAuthorizationCode: () => new Promise((_, reject) => ((started = true), (abandon = reject))),
       cancel: () => abandon(new ApiError('cancelled', 'Sign-in was cancelled.')),
     }
     const s = new SessionManager({ config: cfg, store: memoryStore(), flow, transport })
     const pending = s.signIn()
     expect(s.getState().status).toBe('signing-in')
-    await new Promise((r) => setTimeout(r, 0)) // let the flow start
+    await vi.waitFor(() => expect(started).toBe(true)) // let the flow start
     await s.cancelSignIn()
     await expect(pending).rejects.toMatchObject({ code: 'cancelled' })
     expect(s.getState()).toEqual({ status: 'signed-out' })
@@ -407,4 +410,62 @@ describe('ended sessions look like 403 to Frappe', () => {
     await expect(c.list('GL Entry', { fields: ['name'] })).rejects.toMatchObject({ code: 'unauthenticated' })
     expect(s.getState()).toEqual({ status: 'signed-out', reason: 'expired' })
   }, 15_000)
+})
+
+describe('createFetchCredentials (the mobile sign-in layer)', () => {
+  const BASE = 'https://erp.example.com'
+  const SID = '0123456789abcdef0123456789abcdef'
+  function setup(handler: (url: string, init: RequestInit) => Response) {
+    const calls: { url: string; init: RequestInit }[] = []
+    const f = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init })
+      return handler(url, init)
+    }) as unknown as typeof fetch
+    const store = memoryStore()
+    return { ...createFetchCredentials({ fetch: f, store }), store, calls }
+  }
+  const loginOk = () => new Response('{"message":"Logged In"}', { status: 200, headers: { 'set-cookie': `system_user=yes; Path=/, sid=${SID}; HttpOnly; Path=/` } })
+
+  it('reads the session id even when iOS merges Set-Cookie headers, and ignores the guest id', () => {
+    expect(sidFromSetCookie([`system_user=yes; Path=/, sid=${SID}; HttpOnly`])).toBe(SID)
+    expect(sidFromSetCookie(['sid=Guest; Path=/'])).toBeUndefined()
+    expect(sidFromSetCookie(['full_name=Sid%20Test; Path=/'])).toBeUndefined()
+  })
+
+  it('signs in, stores only the session id, and attaches it to that server only, with the OS cookie jar off', async () => {
+    const { auth, transport, store, calls } = setup((url) => (url.endsWith('/login') ? loginOk() : new Response('{}', { status: 200 })))
+    expect(await auth.login({ baseUrl: BASE, username: 'u', password: 'secret-pw' })).toEqual({ status: 'ok' })
+    expect(store.data[`sid::${BASE}`]).toBe(SID)
+    expect(Object.values(store.data).join()).not.toContain('secret-pw')
+    await transport(`${BASE}/api/resource/Customer`, { method: 'GET' })
+    await transport('https://other.example.com/x', { method: 'GET' })
+    const [, own, other] = calls
+    expect(new Headers(own!.init.headers).get('cookie')).toBe(`sid=${SID}`)
+    expect(new Headers(other!.init.headers).get('cookie')).toBeNull()
+    expect(own!.init.credentials).toBe('omit')
+  })
+
+  it('maps a refusal and a two-factor request', async () => {
+    const bad = setup(() => new Response('{"message":"Invalid login credentials"}', { status: 401 }))
+    await expect(bad.auth.login({ baseUrl: BASE, username: 'u', password: 'x' })).rejects.toMatchObject({ code: 'unauthenticated', message: 'Incorrect username or password.' })
+    const mfa = setup(() => new Response('{"tmp_id":"T9","verification":{"method":"OTP App"}}', { status: 200 }))
+    expect(await mfa.auth.login({ baseUrl: BASE, username: 'u', password: 'x' })).toEqual({ status: 'verification', tmpId: 'T9', method: 'OTP App' })
+    await mfa.auth.login({ baseUrl: BASE, tmpId: 'T9', otp: '123456' })
+    expect(String(new URLSearchParams(String(mfa.calls[1]!.init.body)))).toBe('tmp_id=T9&otp=123456') // second step sends no password
+  })
+
+  it('refuses to send anything over plain http to another machine', async () => {
+    const { auth } = setup(() => loginOk())
+    await expect(auth.login({ baseUrl: 'http://192.168.1.20:8000', username: 'u', password: 'x' })).rejects.toMatchObject({ code: 'validation' })
+  })
+
+  it('restores from the secure store and signs out by deleting the session on the server', async () => {
+    const { auth, store, calls } = setup(() => new Response('{}', { status: 200 }))
+    store.data[`sid::${BASE}`] = SID
+    expect(await auth.restore(BASE)).toBe(true)
+    await auth.end(BASE, { revoke: true })
+    expect(calls[0]!.url).toBe(`${BASE}/api/method/logout`)
+    expect(new Headers(calls[0]!.init.headers).get('cookie')).toBe(`sid=${SID}`)
+    expect(store.data[`sid::${BASE}`]).toBeUndefined()
+  })
 })

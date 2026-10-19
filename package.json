@@ -9,7 +9,7 @@
   },
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/desktop"
   ],
   "scripts": {
     "test": "npm run test --workspaces --if-present",

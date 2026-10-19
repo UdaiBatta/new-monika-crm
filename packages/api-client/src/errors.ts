@@ -70,3 +70,22 @@ export function errorFromResponse(status: number, body: unknown): ApiError {
   if (status >= 500) return new ApiError('server', text ?? 'The server had a problem. Nothing was changed unless you are told otherwise.', status, body)
   return new ApiError('server', text ?? `Unexpected response (HTTP ${status}).`, status, body)
 }
+
+/** What each failure means to the person looking at the screen. */
+export function describeError(e: ApiError): { title: string; hint: string; retry: boolean } {
+  switch (e.code) {
+    case 'forbidden':
+      return { title: 'No access', hint: 'Your role does not allow you to see this. Ask an administrator if you need it.', retry: false }
+    case 'network':
+    case 'timeout':
+      return { title: 'Cannot reach the server', hint: 'Check your connection and the server address.', retry: true }
+    case 'unauthenticated':
+      return { title: 'Session ended', hint: 'Please sign in again.', retry: false }
+    case 'not_found':
+      return { title: 'Not found', hint: 'This record no longer exists or you cannot see it.', retry: false }
+    case 'invalid_response':
+      return { title: 'Unexpected data from the server', hint: e.message, retry: true }
+    default:
+      return { title: 'Something went wrong', hint: e.message, retry: true }
+  }
+}

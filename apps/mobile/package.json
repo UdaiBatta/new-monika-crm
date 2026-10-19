@@ -1,0 +1,26 @@
+{
+  "name": "@monika/mobile",
+  "private": true,
+  "version": "0.1.0",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@monika/api-client": "*",
+    "@monika/design-tokens": "*",
+    "@monika/domain": "*",
+    "expo": "~58.0.14",
+    "expo-camera": "~58.0.10",
+    "expo-secure-store": "~58.0.2",
+    "react": "19.3.0",
+    "react-native": "0.88.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.0",
+    "typescript": "~6.0.2"
+  }
+}

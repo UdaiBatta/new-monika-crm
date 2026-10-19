@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "Monika Engineers",
+    "slug": "monika-engineers",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": { "package": "com.monikaengineers.platform" },
+    "ios": { "bundleIdentifier": "com.monikaengineers.platform" },
+    "plugins": [
+      ["expo-camera", { "cameraPermission": "Monika Engineers uses the camera to scan serial number and product labels." }],
+      "expo-secure-store"
+    ]
+  }
+}

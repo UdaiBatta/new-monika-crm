@@ -1,5 +1,8 @@
-"""Local development only: give the synthetic sales test user a fresh random password and write it to
-backend/dev-user.env (git-ignored) so tests and manual checks can sign in. Nothing else changes on the server.
+"""Local development only: make sure the synthetic test users exist and give each a fresh random password,
+written to backend/dev-user.env (git-ignored) so tests and manual checks can sign in.
+
+  sales.test@example.test  (already exists; Sales User)       -> MONIKA_DEV_USER / MONIKA_DEV_PASSWORD
+  stock.test@example.test  (created if missing; Stock User)   -> MONIKA_STOCK_USER / MONIKA_STOCK_PASSWORD
 
 Run inside WSL with the backend up:  scripts/provision-dev-user.sh
 Standard library only. The admin password comes from MONIKA_ADMIN_PASSWORD and is never printed.
@@ -16,7 +19,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000").rstrip("/")
-USER = "sales.test@example.test"
 
 
 def call(opener, method, path, data=None):
@@ -29,14 +31,30 @@ def call(opener, method, path, data=None):
         return e.code
 
 
+def new_password():
+    return secrets.token_urlsafe(18) + "aA1!"
+
+
 def main():
     admin = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     if call(admin, "POST", "/api/method/login", {"usr": "Administrator", "pwd": os.environ["MONIKA_ADMIN_PASSWORD"]}) != 200:
         sys.exit("Administrator sign-in failed. Is the backend running?")
-    pw = secrets.token_urlsafe(18) + "aA1!"
-    if call(admin, "PUT", "/api/resource/User/" + urllib.parse.quote(USER), {"new_password": pw}) != 200:
-        sys.exit("Could not set the test user's password.")
-    (ROOT / "backend/dev-user.env").write_text(f"MONIKA_DEV_USER={USER}\nMONIKA_DEV_PASSWORD={pw}\n", newline="\n")
+
+    stock = "stock.test@example.test"
+    if call(admin, "GET", "/api/resource/User/" + urllib.parse.quote(stock)) == 404:
+        status = call(admin, "POST", "/api/resource/User", {
+            "email": stock, "first_name": "Stock", "last_name": "Test", "send_welcome_email": 0, "user_type": "System User",
+            "roles": [{"role": "Stock User"}]})
+        if status not in (200, 201):
+            sys.exit(f"Could not create the stock test user (HTTP {status}).")
+
+    out = []
+    for prefix, user in (("DEV", "sales.test@example.test"), ("STOCK", stock)):
+        pw = new_password()
+        if call(admin, "PUT", "/api/resource/User/" + urllib.parse.quote(user), {"new_password": pw}) != 200:
+            sys.exit(f"Could not set the password for {user}.")
+        out += [f"MONIKA_{prefix}_USER={user}", f"MONIKA_{prefix}_PASSWORD={pw}"]
+    (ROOT / "backend/dev-user.env").write_text("\n".join(out) + "\n", newline="\n")
     print("Wrote backend/dev-user.env (git-ignored).")
 
 
