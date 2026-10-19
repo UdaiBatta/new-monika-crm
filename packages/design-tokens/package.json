@@ -1,0 +1,15 @@
+{
+  "name": "@monika/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json",
+    "gen": "node --input-type=module -e \"import {toCssVariables} from './src/index.ts'; import fs from 'node:fs'; fs.writeFileSync('./src/tokens.css', toCssVariables())\""
+  },
+  "dependencies": {}
+}

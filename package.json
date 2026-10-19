@@ -1,0 +1,25 @@
+{
+  "name": "monika-platform",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Monika Engineers CRM + ERP clients (Windows now; Android/iOS later) on shared TypeScript packages",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "desktop:dev": "npm run tauri --workspace @monika/desktop -- dev",
+    "desktop:build": "npm run tauri --workspace @monika/desktop -- build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "~6.0.2",
+    "vitest": "^4.1.10"
+  }
+}

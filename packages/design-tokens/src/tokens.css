@@ -1,0 +1,32 @@
+:root {
+  --mk-color-brand: #1d4f91;
+  --mk-color-brand-hover: #173f74;
+  --mk-color-brand-soft: #e6eef8;
+  --mk-color-bg: #f6f7f9;
+  --mk-color-surface: #ffffff;
+  --mk-color-surface-muted: #f0f2f5;
+  --mk-color-border: #dfe3e8;
+  --mk-color-text: #1b2430;
+  --mk-color-text-muted: #5b6675;
+  --mk-color-success: #1f7a4d;
+  --mk-color-success-soft: #e3f4ea;
+  --mk-color-warning: #9a6700;
+  --mk-color-warning-soft: #fdf1d8;
+  --mk-color-danger: #b42318;
+  --mk-color-danger-soft: #fde8e6;
+  --mk-color-info: #175cd3;
+  --mk-color-info-soft: #e5eefb;
+  --mk-radius-sm: 4px;
+  --mk-radius-md: 8px;
+  --mk-radius-lg: 12px;
+  --mk-space-xs: 4px;
+  --mk-space-sm: 8px;
+  --mk-space-md: 12px;
+  --mk-space-lg: 16px;
+  --mk-space-xl: 24px;
+  --mk-font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --mk-font-size-sm: 12px;
+  --mk-font-size-md: 13px;
+  --mk-font-size-lg: 15px;
+  --mk-font-size-xl: 20px;
+}
