@@ -72,7 +72,8 @@ export class FrappeClient {
     }
 
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(new DOMException('timeout', 'TimeoutError')), this.timeoutMs)
+    // not a DOMException: React Native's JavaScript runtime has none
+    const timer = setTimeout(() => controller.abort(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), this.timeoutMs)
     const onAbort = () => controller.abort(opts.signal?.reason)
     opts.signal?.addEventListener('abort', onAbort, { once: true })
 

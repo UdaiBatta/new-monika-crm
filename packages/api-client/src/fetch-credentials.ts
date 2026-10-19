@@ -45,7 +45,7 @@ export function createFetchCredentials(opts: { fetch: typeof fetch; store: Secur
     const headers = new Headers(init.headers)
     headers.delete('cookie')
     if (current && originOf(url) === current.origin) headers.set('Cookie', `sid=${current.sid}`)
-    return opts.fetch(url, { ...init, headers, credentials: 'omit', redirect: 'manual' as RequestRedirect })
+    return opts.fetch(url, { ...init, headers, credentials: 'omit' })
   }
 
   const auth: CredentialAuth = {

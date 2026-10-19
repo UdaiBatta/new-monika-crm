@@ -1,6 +1,6 @@
 # Testing the Android app on a physical phone
 
-Status: the app source is written (`apps/mobile`) but has **not been installed, compiled or run**. It is outside the npm workspaces on purpose, so a normal `npm install` does not pull Expo. Installing it needs approval (see the package list in the hand-off message / below).
+Status: Expo packages installed (SDK 58); the app typechecks and bundles for Android (Metro, 734 modules). **Not yet run on a phone.** Tailscale is not installed yet (awaiting approval).
 
 ## Requirement that shapes everything
 Passwords may only travel over **https** from a phone. The app refuses plain `http://` for any server address, because on a phone "localhost" is the phone itself. So the phone needs an https address that reaches the laptop's backend and whose certificate the phone already trusts.
@@ -25,3 +25,9 @@ Recommendation: **A** for the proof of concept; **B** if the company domain is a
 
 ## Proof-of-concept scope
 Sign-in with the standard Frappe session, secure session storage, customers and products lookup, camera scan of QR and Code 128, serial-number lookup. Offline use, push notifications and iOS are out of scope for this step.
+
+## Chosen route: Tailscale inside the WSL development distro (private, no Funnel)
+* Tailscale runs **inside `monika-dev`** in userspace-networking mode, so there is no Windows driver, no administrator install and no Windows firewall change. It stops when the distro stops.
+* `tailscale serve` publishes **only** two things, **to devices in your tailnet only**: `https://<name>.<tailnet>.ts.net` → `127.0.0.1:8000` (Frappe) and `https://<name>.<tailnet>.ts.net:8443` → `127.0.0.1:8081` (Metro, for Expo Go). MariaDB (3307) and Redis are never published. **Funnel is never enabled** (`tailscale funnel status` must say off).
+* Frappe still sees ordinary requests: same sessions, same CSRF handling, same permissions. Nothing is relaxed.
+* If Metro through Serve misbehaves, fallback: set `EXPO_PACKAGER_PROXY_URL` to the https:8443 address.
