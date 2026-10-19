@@ -1,9 +1,5 @@
-/** Build-time defaults; the server address can also be changed on the sign-in screen (kept in localStorage). */
+/** Build-time default; the server address can also be changed on the sign-in screen (kept in local storage). */
 export const DEFAULT_SERVER_URL: string = import.meta.env.VITE_MONIKA_API_URL ?? 'http://127.0.0.1:8000'
-export const OAUTH_CLIENT_ID: string = import.meta.env.VITE_MONIKA_OAUTH_CLIENT_ID ?? ''
-/** Registered with the OAuth client; the app never listens on it, it only reads the redirect header. */
-export const OAUTH_REDIRECT_URI = 'http://127.0.0.1:53682/callback'
-export const OAUTH_SCOPE = 'all openid'
 
 const KEY = 'monika.serverUrl'
 

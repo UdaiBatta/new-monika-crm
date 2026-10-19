@@ -12,8 +12,6 @@ export interface SecureStore {
 
 export interface AuthorizationRequest {
   baseUrl: string
-  username: string
-  password: string
   clientId: string
   redirectUri: string
   scope: string
@@ -22,11 +20,15 @@ export interface AuthorizationRequest {
 }
 
 /**
- * Platform specific step: the user proves who they are to the server and the server hands back a one-time code.
+ * Platform specific step: the user proves who they are to the server in the system browser (never inside the app,
+ * so the app never sees a password and the server's own login page, including two-factor, is used) and the server
+ * hands back a one-time code on a redirect the platform captures.
  * The code verifier never leaves the shared code, so a platform implementation cannot weaken PKCE.
  */
 export interface AuthorizationFlow {
   obtainAuthorizationCode(req: AuthorizationRequest): Promise<{ code: string; state: string }>
+  /** Abandon a pending obtainAuthorizationCode (the user closed the browser); it then rejects with a `cancelled` ApiError. */
+  cancel?(): void | Promise<void>
 }
 
 export interface SessionUser {
@@ -38,6 +40,7 @@ export type SessionState =
   | { status: 'restoring' }
   | { status: 'signed-out'; reason?: 'user' | 'expired' | 'unreachable' }
   | { status: 'signing-in' }
+  | { status: 'verification'; method?: string } // the server wants a two-factor code
   | { status: 'signed-in'; user: SessionUser }
 
 export interface SessionOptions {
@@ -77,8 +80,8 @@ export class SessionManager implements TokenProvider {
     for (const l of this.listeners) l(next)
   }
 
-  /** Username + password go to the platform flow once; only the resulting tokens are kept. */
-  async signIn(username: string, password: string): Promise<void> {
+  /** Opens the platform sign-in flow; only the resulting tokens are kept. */
+  async signIn(): Promise<void> {
     this.set({ status: 'signing-in' })
     try {
       const verifier = generateCodeVerifier()
@@ -86,8 +89,6 @@ export class SessionManager implements TokenProvider {
       const { config } = this.opts
       const granted = await this.opts.flow.obtainAuthorizationCode({
         baseUrl: config.baseUrl,
-        username,
-        password,
         clientId: config.clientId,
         redirectUri: config.redirectUri,
         scope: config.scope,
@@ -124,6 +125,11 @@ export class SessionManager implements TokenProvider {
       this.set({ status: 'signed-out', reason: 'unreachable' })
       return 'unreachable'
     }
+  }
+
+  /** The user gave up waiting for the browser. */
+  async cancelSignIn(): Promise<void> {
+    await this.opts.flow.cancel?.()
   }
 
   async signOut(): Promise<void> {

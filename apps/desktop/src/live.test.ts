@@ -6,57 +6,68 @@
  *   MONIKA_LIVE_URL=http://127.0.0.1:8000 MONIKA_OAUTH_CLIENT_ID=... npm test --workspace @monika/desktop -- live
  */
 import { describe, expect, it } from 'vitest'
-import { FrappeClient, SessionManager, type AuthorizationFlow, type SecureStore } from '@monika/api-client'
-import { ApiError } from '@monika/api-client'
+import { ApiError, FrappeClient, PasswordSession, type CredentialAuth, type Transport } from '@monika/api-client'
 import { listCustomers, listDeals, listItems, listLeads, loadDashboard, stockForItems } from '@monika/domain'
 
 const BASE = process.env['MONIKA_LIVE_URL']
-const CLIENT_ID = process.env['MONIKA_OAUTH_CLIENT_ID'] ?? ''
 const USER = process.env['MONIKA_DEV_USER'] ?? ''
 const PASSWORD = process.env['MONIKA_DEV_PASSWORD'] ?? ''
-const REDIRECT = 'http://127.0.0.1:53682/callback'
 
-/** Same steps as the Rust command: sign in, ask for a code, read it from the redirect without following it. */
-const flow: AuthorizationFlow = {
-  async obtainAuthorizationCode(req) {
-    const login = await fetch(`${req.baseUrl}/api/method/login`, { method: 'POST', body: new URLSearchParams({ usr: req.username, pwd: req.password }) })
-    if (login.status === 401 || login.status === 403) throw new ApiError('unauthenticated', 'Incorrect username or password.')
-    const cookie = login.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
-    const q = new URLSearchParams({ client_id: req.clientId, response_type: 'code', scope: req.scope, redirect_uri: req.redirectUri, state: req.state, code_challenge: req.codeChallenge, code_challenge_method: 'S256' })
-    const res = await fetch(`${req.baseUrl}/api/method/frappe.integrations.oauth2.authorize?${q}`, { headers: { cookie }, redirect: 'manual' })
-    const target = new URL(res.headers.get('location') ?? 'http://none/')
-    const code = target.searchParams.get('code')
-    if (!code) throw new ApiError('server', 'no authorization code')
-    return { code, state: target.searchParams.get('state') ?? '' }
-  },
-}
-
-const memory = (): SecureStore & { data: Map<string, string> } => {
-  const data = new Map<string, string>()
-  return { data, get: async (k) => data.get(k) ?? null, set: async (k, v) => void data.set(k, v), delete: async (k) => void data.delete(k) }
+/** The same job the Windows layer does in Rust: post the credentials, keep the session id, attach it to requests. */
+function liveAuth() {
+  let sid: string | undefined
+  const auth: CredentialAuth = {
+    async login(req) {
+      const form: Record<string, string> = req.tmpId ? { tmp_id: req.tmpId, otp: req.otp ?? '' } : { usr: req.username ?? '', pwd: req.password ?? '' }
+      const res = await fetch(`${req.baseUrl}/api/method/login`, { method: 'POST', body: new URLSearchParams(form), redirect: 'manual' })
+      if (res.status === 401 || res.status === 403) throw new ApiError('unauthenticated', 'Incorrect username or password.')
+      const found = res.headers.getSetCookie().map((c) => /^sid=([A-Za-z0-9]+)/.exec(c)?.[1]).find((v) => v && v !== 'Guest')
+      if (!found) throw new ApiError('server', 'no session')
+      sid = found
+      return { status: 'ok' }
+    },
+    restore: async () => sid !== undefined,
+    async end(baseUrl, o) {
+      if (o.revoke && sid) await fetch(`${baseUrl}/api/method/logout`, { method: 'POST', headers: { cookie: `sid=${sid}` } })
+      sid = undefined
+    },
+  }
+  const transport: Transport = (url, init) => fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), ...(sid ? { cookie: `sid=${sid}` } : {}) } })
+  return { auth, transport, get sid() { return sid }, forget: () => (sid = undefined) }
 }
 
 describe.skipIf(!BASE)('live backend (Frappe v16)', () => {
   async function signedIn() {
-    const store = memory()
-    const session = new SessionManager({ config: { baseUrl: BASE!, clientId: CLIENT_ID, redirectUri: REDIRECT, scope: 'all openid' }, store, flow })
+    const live = liveAuth()
+    const session = new PasswordSession({ baseUrl: BASE!, auth: live.auth, transport: live.transport })
     await session.signIn(USER, PASSWORD)
-    return { session, store, client: new FrappeClient({ baseUrl: BASE!, tokens: session }) }
+    return { session, live, client: new FrappeClient({ baseUrl: BASE!, transport: live.transport, tokens: session }) }
   }
 
-  it('signs in with PKCE, stores only the refresh token, restores, and signs out', async () => {
-    const { session, store } = await signedIn()
-    expect(session.getState().status).toBe('signed-in')
-    expect(store.data.size).toBe(1)
-    const again = new SessionManager({ config: { baseUrl: BASE!, clientId: CLIENT_ID, redirectUri: REDIRECT, scope: 'all openid' }, store, flow })
+  it('signs in with username and password, restores, and sign-out ends the session on the server', async () => {
+    const { session, live } = await signedIn()
+    expect(session.getState()).toMatchObject({ status: 'signed-in', user: { email: USER } })
+    const sid = live.sid!
+    const again = new PasswordSession({ baseUrl: BASE!, auth: live.auth, transport: live.transport })
     expect(await again.restore()).toBe('restored')
     await again.signOut()
-    expect(store.data.size).toBe(0)
+    expect(live.sid).toBeUndefined()
+    const afterwards = await fetch(`${BASE}/api/method/frappe.auth.get_logged_user`, { headers: { cookie: `sid=${sid}` } })
+    expect(afterwards.status).toBe(401) // the old session id no longer works anywhere
   })
 
   it('refuses a wrong password', async () => {
-    const session = new SessionManager({ config: { baseUrl: BASE!, clientId: CLIENT_ID, redirectUri: REDIRECT, scope: 'all openid' }, store: memory(), flow })
+    const live = liveAuth()
+    const session = new PasswordSession({ baseUrl: BASE!, auth: live.auth, transport: live.transport })
     await expect(session.signIn(USER, 'wrong-password')).rejects.toMatchObject({ code: 'unauthenticated' })
+    expect(session.getState()).toEqual({ status: 'signed-out' })
+  })
+
+  it('a session the server has ended is reported as expired', async () => {
+    const { session, live, client } = await signedIn()
+    await fetch(`${BASE}/api/method/logout`, { method: 'POST', headers: { cookie: `sid=${live.sid}` } }) // revoked server-side
+    await expect(client.list('Customer', { fields: ['name'] })).rejects.toMatchObject({ code: 'unauthenticated' })
+    expect(session.getState()).toEqual({ status: 'signed-out', reason: 'expired' })
   })
 
   it('every list screen query is accepted by the server, with a total, and search works', async () => {

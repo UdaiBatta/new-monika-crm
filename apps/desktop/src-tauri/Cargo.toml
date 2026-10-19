@@ -14,9 +14,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-# network access goes through Rust, so the web view needs no CORS rules on the server;
-# "cookies" is for the one-time browser-style sign-in used to obtain the OAuth authorization code
-tauri-plugin-http = { version = "2", features = ["cookies"] }
+# all network access goes through Rust (session.rs): the web view cannot call the server directly, and holds no session id
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "charset", "http2"] }
+serde_json = "1"
 # the refresh token lives in Windows Credential Manager
 keyring = { version = "3", features = ["windows-native"] }
 serde = { version = "1", features = ["derive"] }

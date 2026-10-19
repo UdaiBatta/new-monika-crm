@@ -1,14 +1,17 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { FrappeClient, SessionManager, normalizeServerUrl, type SessionState } from '@monika/api-client'
-import { OAUTH_CLIENT_ID, OAUTH_REDIRECT_URI, OAUTH_SCOPE, loadServerUrl, saveServerUrl } from './env'
+import { FrappeClient, PasswordSession, normalizeServerUrl, type SessionState } from '@monika/api-client'
+import { loadServerUrl, saveServerUrl } from './env'
 import type { Platform } from './platform'
 
 interface AuthValue {
   state: SessionState
   serverUrl: string
   client: FrappeClient
-  oauthConfigured: boolean
+  /** Rejects with a readable ApiError when the sign-in is refused. */
   signIn(username: string, password: string): Promise<void>
+  /** Second step when the server asks for a two-factor code. */
+  submitVerification(code: string): Promise<void>
+  cancelVerification(): Promise<void>
   signOut(): Promise<void>
   /** Throws ServerUrlError (readable message) when the address is not acceptable. */
   changeServer(url: string): void
@@ -22,26 +25,21 @@ export const useAuth = (): AuthValue => {
   return v
 }
 
-function build(platform: Platform, rawUrl: string, clientId: string) {
+function build(platform: Platform, rawUrl: string) {
   const baseUrl = normalizeServerUrl(rawUrl)
-  const session = new SessionManager({
-    config: { baseUrl, clientId, redirectUri: OAUTH_REDIRECT_URI, scope: OAUTH_SCOPE },
-    store: platform.store,
-    flow: platform.flow,
-    transport: platform.transport,
-  })
+  const session = new PasswordSession({ baseUrl, auth: platform.credentials, transport: platform.transport })
   return { baseUrl, session, client: new FrappeClient({ baseUrl, transport: platform.transport, tokens: session }) }
 }
 
-export function AuthProvider({ platform, clientId = OAUTH_CLIENT_ID, initialServerUrl, children }: { platform: Platform; clientId?: string; initialServerUrl?: string; children: ReactNode }) {
+export function AuthProvider({ platform, initialServerUrl, children }: { platform: Platform; initialServerUrl?: string; children: ReactNode }) {
   const [serverUrl, setServerUrl] = useState(() => initialServerUrl ?? loadServerUrl())
   const built = useMemo(() => {
     try {
-      return build(platform, serverUrl, clientId)
+      return build(platform, serverUrl)
     } catch {
-      return build(platform, 'http://127.0.0.1:8000', clientId) // unusable saved address; the sign-in form lets the user fix it
+      return build(platform, 'http://127.0.0.1:8000') // unusable saved address; the sign-in form lets the user fix it
     }
-  }, [platform, serverUrl, clientId])
+  }, [platform, serverUrl])
   const [state, setState] = useState<SessionState>(built.session.getState())
 
   useEffect(() => {
@@ -56,8 +54,9 @@ export function AuthProvider({ platform, clientId = OAUTH_CLIENT_ID, initialServ
       state,
       serverUrl: built.baseUrl,
       client: built.client,
-      oauthConfigured: clientId !== '',
       signIn: (username, password) => built.session.signIn(username, password),
+      submitVerification: (code) => built.session.submitVerification(code),
+      cancelVerification: () => built.session.cancelVerification(),
       signOut: () => built.session.signOut(),
       changeServer: (url) => {
         const normalized = normalizeServerUrl(url)
@@ -65,7 +64,7 @@ export function AuthProvider({ platform, clientId = OAUTH_CLIENT_ID, initialServ
         setServerUrl(normalized)
       },
     }),
-    [state, built, clientId],
+    [state, built],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

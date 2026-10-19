@@ -7,6 +7,12 @@ export function isLocalOrPrivateHost(hostname: string): boolean {
   return h === 'localhost' || h.endsWith('.localhost') || h === '::1' || PRIVATE_V4.some((re) => re.test(h))
 }
 
+/** This device only: where a password may travel unencrypted during development (never another machine on the network). */
+export function isLoopbackHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^[|]$/g, '')
+  return h === 'localhost' || h.endsWith('.localhost') || h === '::1' || /^127./.test(h)
+}
+
 export class ServerUrlError extends Error {
   constructor(message: string) {
     super(message)
@@ -16,7 +22,8 @@ export class ServerUrlError extends Error {
 
 /**
  * Normalises what a person typed or an environment file contains into `scheme://host[:port]`.
- * Plain http is accepted only for this machine or a private network (development); everything else must be https.
+ * Passwords are sent to this address, so plain http is accepted only for this same device (development);
+ * everything else, including a phone talking to a laptop over Wi-Fi, must be https.
  */
 export function normalizeServerUrl(input: string, opts: { allowInsecureLocal: boolean } = { allowInsecureLocal: true }): string {
   const trimmed = input.trim()
@@ -29,7 +36,7 @@ export function normalizeServerUrl(input: string, opts: { allowInsecureLocal: bo
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new ServerUrlError('The server address must start with https://')
   if (url.username || url.password) throw new ServerUrlError('Do not put a user name or password in the server address.')
-  if (url.protocol === 'http:' && !(opts.allowInsecureLocal && isLocalOrPrivateHost(url.hostname)))
-    throw new ServerUrlError('Plain http:// is only allowed for this computer or a private network. Use https://')
+  if (url.protocol === 'http:' && !(opts.allowInsecureLocal && isLoopbackHost(url.hostname)))
+    throw new ServerUrlError('Plain http:// is only allowed for this device. Use https:// so passwords are encrypted.')
   return `${url.protocol}//${url.host}`
 }

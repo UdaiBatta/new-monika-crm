@@ -4,20 +4,22 @@ Shared logic lives in `packages/` (`api-client`, `domain`, `design-tokens`); thi
 
 ## Run it (development)
 
-1. Start the backend only when needed: `scripts\dev-up.ps1` (stop with `scripts\dev-down.ps1`).
-2. Once per backend: in WSL run `scripts/provision-dev-client.sh`. It creates the public OAuth client and writes `apps/desktop/.env.local` and `backend/dev-user.env` (both git-ignored; never commit them).
+1. Start the backend only when needed: `scriptsdev-up.ps1` (stop with `scriptsdev-down.ps1`).
+2. Once per backend: in WSL run `scripts/provision-dev-user.sh`. It gives the synthetic sales test user a random password and writes it to `backend/dev-user.env` (git-ignored; never commit it).
 3. `npm run desktop:dev` from the repository root. The first Rust build takes several minutes; use `CARGO_BUILD_JOBS=1` on a low-memory machine.
 
-The server address defaults to `VITE_MONIKA_API_URL` and can be changed on the sign-in screen (kept in local storage).
+The server address defaults to `VITE_MONIKA_API_URL` (see `.env.example`) and can be changed on the sign-in screen. Plain http is accepted only for this device; any other server must be https.
 
 ## Tests
 
-* `npm test` – unit and UI tests with a fake server (no backend needed).
-* Live tests against the real backend (sign-in with PKCE, every list query, stock totals):
-  `set -a; . backend/dev-user.env; set +a; MONIKA_LIVE_URL=http://127.0.0.1:8000 MONIKA_OAUTH_CLIENT_ID=<id from .env.local> npm test --workspace @monika/desktop -- live`
+* `npm test` – unit and UI tests with a fake server (no backend needed). Rust tests: `cargo test` in `src-tauri`.
+* Live tests against the real backend (sign-in, restore, sign-out, ended sessions, every list query, stock totals):
+  `set -a; . backend/dev-user.env; set +a; MONIKA_LIVE_URL=http://127.0.0.1:8000 npm test --workspace @monika/desktop -- live`
 
-## Security notes
+## Sign-in and security
 
-* Tokens: the refresh token is stored in Windows Credential Manager (service `com.monikaengineers.platform`); the access token lives in memory only. Sign-out revokes both and deletes the stored entry.
-* Network: all requests go through Rust (`tauri-plugin-http`), restricted by `src-tauri/capabilities/default.json` (loopback over http, any host over https). The page CSP allows no direct network access.
-* **Known limitation – password entry.** The app currently collects the user's password itself and exchanges it for an authorization code (`oauth_authorize` in `src-tauri/src/lib.rs`). That works for development but is not the recommended pattern for native apps (RFC 8252) and cannot complete two-factor sign-in. Planned replacement: system-browser sign-in with a loopback redirect; the shared `AuthorizationFlow` interface is the only thing that changes.
+* **Sign-in happens inside the app** with the user's Frappe username and password. `session_login` (Rust) posts them once to Frappe's own `/api/method/login` and keeps only the resulting Frappe session id. Passwords are never stored, logged or kept in the UI after sending; Frappe's lock-outs, roles and (when enabled) two-factor step apply unchanged.
+* **Session id**: held in Rust and in Windows Credential Manager (`sid::<server>`), never exposed to the web view. All server access goes through the `api_request` command, which attaches it only to the server it belongs to, follows no redirects, and refuses plain http except to this device. The page CSP and capabilities give the web view no direct network access.
+* **Expiry, logout, revocation**: Frappe decides expiry. A request from an ended session looks like a 403 to Frappe, so the client re-checks the session on a 403 (one shared call) and returns to sign-in with a notice if it is gone. Sign-out deletes the session on the server and the stored copy. Clearing sessions on the server (administrator) ends the app's session at its next request.
+* **Two-factor**: the second step (`tmp_id` + `otp`) is implemented from Frappe's source and unit-tested; it has not been run against a server with two-factor enabled.
+* **System-browser OAuth 2 + PKCE** (`src-tauri/src/sso.rs`, `SessionManager`) is kept for a possible future single-sign-on option. It is not used by the app.

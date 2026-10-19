@@ -7,6 +7,11 @@ export interface TokenProvider {
   getAccessToken(): Promise<string | null>
   /** Called after a 401. Resolve true if a new access token is now available (the request is retried once). */
   refreshAfterUnauthorized(): Promise<boolean>
+  /**
+   * Frappe answers requests from an ended session as if they came from a guest, which looks like "403 no permission".
+   * Called after a 403: false means the session is gone (treat the response as a 401), true means a genuine refusal.
+   */
+  sessionStillValid?(): Promise<boolean>
 }
 
 /** [field, operator, value] or, for a child-table condition, [childDoctype, field, operator, value] */
@@ -98,6 +103,10 @@ export class FrappeClient {
 
     if (response.status === 401 && mayRetryAuth && !opts.anonymous && this.tokens) {
       if (await this.tokens.refreshAfterUnauthorized()) return this.send<T>(method, path, opts, false)
+    }
+    if (response.status === 403 && mayRetryAuth && !opts.anonymous && this.tokens?.sessionStillValid && !(await this.tokens.sessionStillValid())) {
+      await this.tokens.refreshAfterUnauthorized() // ends the session; nothing to retry
+      throw errorFromResponse(401, body)
     }
     if (!response.ok) throw errorFromResponse(response.status, body)
     if (body === undefined) throw new ApiError('invalid_response', 'The server sent an empty or unreadable answer.', response.status)

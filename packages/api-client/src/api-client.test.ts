@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
   FrappeClient,
+  PasswordSession,
   SessionManager,
   base64UrlEncode,
   codeChallengeS256,
@@ -10,6 +11,7 @@ import {
   normalizeServerUrl,
   serverMessage,
   type AuthorizationFlow,
+  type CredentialAuth,
   type OAuthConfig,
   type SecureStore,
   type Transport,
@@ -33,12 +35,14 @@ describe('PKCE', () => {
 })
 
 describe('server address', () => {
-  it('accepts loopback and private http, normalising path and case', () => {
+  it('accepts plain http only for this device, normalising path and case', () => {
     expect(normalizeServerUrl('http://127.0.0.1:8000/')).toBe('http://127.0.0.1:8000')
-    expect(normalizeServerUrl('HTTP://192.168.29.250:8000/desk')).toBe('http://192.168.29.250:8000')
+    expect(normalizeServerUrl('HTTP://LOCALHOST:8000/desk')).toBe('http://localhost:8000')
     expect(normalizeServerUrl('monika.localhost:8000')).toBe('https://monika.localhost:8000')
   })
-  it('requires https for public hosts', () => {
+  it('requires https for every other machine, including a laptop on the local network (passwords travel to it)', () => {
+    expect(() => normalizeServerUrl('http://192.168.29.250:8000')).toThrow(/https/)
+    expect(normalizeServerUrl('https://192.168.29.250:8443')).toBe('https://192.168.29.250:8443')
     expect(() => normalizeServerUrl('http://erp.example.com')).toThrow(/https/)
     expect(normalizeServerUrl('erp.example.com')).toBe('https://erp.example.com')
   })
@@ -170,20 +174,37 @@ describe('SessionManager', () => {
     const { transport } = fakeServer()
     const store = memoryStore()
     const s = new SessionManager({ config: cfg, store, flow: flowOk, transport })
-    await s.signIn('sales@example.test', 'pw')
+    await s.signIn()
     expect(s.getState()).toEqual({ status: 'signed-in', user: { email: 'sales@example.test', fullName: 'Sales Test' } })
     expect(store.data['refresh_token::http://x']).toBe('R1')
     expect(Object.values(store.data).join()).not.toContain('pw')
     expect(await s.getAccessToken()).toBe('A1')
     const req = vi.mocked(flowOk.obtainAuthorizationCode).mock.calls.at(-1)![0]
     expect(req.codeChallenge).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(Object.keys(req).sort()).toEqual(['baseUrl', 'clientId', 'codeChallenge', 'redirectUri', 'scope', 'state']) // no credentials reach the platform step
+  })
+
+  it('lets the user abandon a sign-in that is waiting for the browser', async () => {
+    const { transport } = fakeServer()
+    let abandon: (e: Error) => void = () => undefined
+    const flow: AuthorizationFlow = {
+      obtainAuthorizationCode: () => new Promise((_, reject) => (abandon = reject)),
+      cancel: () => abandon(new ApiError('cancelled', 'Sign-in was cancelled.')),
+    }
+    const s = new SessionManager({ config: cfg, store: memoryStore(), flow, transport })
+    const pending = s.signIn()
+    expect(s.getState().status).toBe('signing-in')
+    await new Promise((r) => setTimeout(r, 0)) // let the flow start
+    await s.cancelSignIn()
+    await expect(pending).rejects.toMatchObject({ code: 'cancelled' })
+    expect(s.getState()).toEqual({ status: 'signed-out' })
   })
 
   it('rejects a response whose state does not match', async () => {
     const { transport } = fakeServer()
     const bad: AuthorizationFlow = { obtainAuthorizationCode: async () => ({ code: 'C', state: 'forged' }) }
     const s = new SessionManager({ config: cfg, store: memoryStore(), flow: bad, transport })
-    await expect(s.signIn('u', 'p')).rejects.toBeInstanceOf(ApiError)
+    await expect(s.signIn()).rejects.toBeInstanceOf(ApiError)
     expect(s.getState().status).toBe('signed-out')
   })
 
@@ -191,7 +212,7 @@ describe('SessionManager', () => {
     const { transport, seen } = fakeServer()
     let t = 1_000_000
     const s = new SessionManager({ config: cfg, store: memoryStore(), flow: flowOk, transport, now: () => t })
-    await s.signIn('u', 'p')
+    await s.signIn()
     t += 3_600_000 - 30_000 // inside the 60 s skew window
     const tokens = await Promise.all([s.getAccessToken(), s.getAccessToken(), s.getAccessToken()])
     expect(tokens).toEqual(['A2', 'A2', 'A2'])
@@ -235,7 +256,7 @@ describe('SessionManager', () => {
   it('expires the session when a refresh after a 401 is refused', async () => {
     const { transport } = fakeServer({ refreshOk: false })
     const s = new SessionManager({ config: cfg, store: memoryStore(), flow: flowOk, transport })
-    await s.signIn('u', 'p')
+    await s.signIn()
     expect(await s.refreshAfterUnauthorized()).toBe(false)
     expect(s.getState()).toEqual({ status: 'signed-out', reason: 'expired' })
   })
@@ -244,11 +265,146 @@ describe('SessionManager', () => {
     const { transport, seen } = fakeServer()
     const store = memoryStore()
     const s = new SessionManager({ config: cfg, store, flow: flowOk, transport })
-    await s.signIn('u', 'p')
+    await s.signIn()
     await s.signOut()
     expect(store.data['refresh_token::http://x']).toBeUndefined()
     expect(await s.getAccessToken()).toBeNull()
     expect(s.getState()).toEqual({ status: 'signed-out', reason: 'user' })
     expect(seen.some((x) => x.endsWith('revoke_token'))).toBe(true)
   })
+})
+
+describe('PasswordSession', () => {
+  const BASE = 'http://x'
+  /** A fake platform: the "server" knows one user, one session id, and optionally wants a code. */
+  function fake(opts: { twoFactor?: boolean; reachable?: boolean } = {}) {
+    const log: string[] = []
+    let sessionAlive = false
+    let stored = false
+    const auth: CredentialAuth = {
+      async login(req) {
+        log.push(`login ${req.tmpId ? 'step2' : 'step1'}`)
+        if (req.tmpId) {
+          if (req.otp !== '123456') throw new ApiError('unauthenticated', 'Incorrect verification code.')
+          sessionAlive = stored = true
+          return { status: 'ok' }
+        }
+        if (req.username !== 'sales@example.test' || req.password !== 'right') throw new ApiError('unauthenticated', 'Incorrect username or password.')
+        if (opts.twoFactor) return { status: 'verification', tmpId: 'T1', method: 'OTP App' }
+        sessionAlive = stored = true
+        return { status: 'ok' }
+      },
+      async restore() {
+        return stored
+      },
+      async end(_b, o) {
+        log.push(`end revoke=${o.revoke}`)
+        stored = false
+        if (o.revoke) sessionAlive = false
+      },
+    }
+    const transport: Transport = async (url) => {
+      if (opts.reachable === false) throw new TypeError('offline')
+      if (!sessionAlive) return json(401, {})
+      if (url.endsWith('get_logged_user')) return json(200, { message: 'sales@example.test' })
+      return json(200, { data: { full_name: 'Sales Test' } })
+    }
+    return { auth, transport, log, kill: () => (sessionAlive = false), get stored() { return stored } }
+  }
+  const make = (f: ReturnType<typeof fake>) => new PasswordSession({ baseUrl: BASE, auth: f.auth, transport: f.transport })
+
+  it('signs in with valid credentials and shows who the user is', async () => {
+    const f = fake()
+    const s = make(f)
+    await s.signIn('sales@example.test', 'right')
+    expect(s.getState()).toEqual({ status: 'signed-in', user: { email: 'sales@example.test', fullName: 'Sales Test' } })
+  })
+
+  it('refuses invalid credentials and stays signed out', async () => {
+    const s = make(fake())
+    await expect(s.signIn('sales@example.test', 'wrong')).rejects.toMatchObject({ code: 'unauthenticated' })
+    expect(s.getState()).toEqual({ status: 'signed-out' })
+  })
+
+  it('asks for the verification code when the server wants one, and lets a wrong code be retried', async () => {
+    const s = make(fake({ twoFactor: true }))
+    await s.signIn('sales@example.test', 'right')
+    expect(s.getState()).toEqual({ status: 'verification', method: 'OTP App' })
+    await expect(s.submitVerification('000000')).rejects.toMatchObject({ code: 'unauthenticated' })
+    expect(s.getState().status).toBe('verification')
+    await s.submitVerification(' 123456 ')
+    expect(s.getState().status).toBe('signed-in')
+  })
+
+  it('keeps no trace of the password: only the username and password reach login(), nothing else does', async () => {
+    const seen: unknown[] = []
+    const f = fake()
+    const spy: CredentialAuth = { ...f.auth, login: async (r) => (seen.push(r), f.auth.login(r)) }
+    const s = new PasswordSession({ baseUrl: BASE, auth: spy, transport: f.transport })
+    await s.signIn('sales@example.test', 'right')
+    expect(JSON.stringify(s)).not.toContain('right')
+    expect(JSON.stringify(s.getState())).not.toContain('right')
+    expect(seen).toHaveLength(1)
+  })
+
+  it('restores a stored session silently, and reports one the server has since ended', async () => {
+    const f = fake()
+    await make(f).signIn('sales@example.test', 'right')
+    expect(await make(f).restore()).toBe('restored')
+    f.kill() // timeout or revocation on the server while the app was closed
+    const s = make(f)
+    expect(await s.restore()).toBe('expired')
+    expect(s.getState()).toEqual({ status: 'signed-out', reason: 'expired' })
+    expect(f.stored).toBe(false)
+  })
+
+  it('treats a 401 on a later request as the end of the session', async () => {
+    const f = fake()
+    const s = make(f)
+    await s.signIn('sales@example.test', 'right')
+    f.kill()
+    expect(await s.refreshAfterUnauthorized()).toBe(false)
+    expect(s.getState()).toEqual({ status: 'signed-out', reason: 'expired' })
+    expect(f.stored).toBe(false)
+  })
+
+  it('keeps the stored session when the server is merely unreachable at start-up', async () => {
+    const f = fake()
+    await make(f).signIn('sales@example.test', 'right')
+    const offline = fake({ reachable: false })
+    offline.auth.restore = async () => true
+    const s = new PasswordSession({ baseUrl: BASE, auth: offline.auth, transport: offline.transport })
+    expect(await s.restore()).toBe('unreachable')
+    expect(offline.log).not.toContain('end revoke=false')
+  })
+
+  it('signs out by ending the session on the server', async () => {
+    const f = fake()
+    const s = make(f)
+    await s.signIn('sales@example.test', 'right')
+    await s.signOut()
+    expect(s.getState()).toEqual({ status: 'signed-out', reason: 'user' })
+    expect(f.log).toContain('end revoke=true')
+  })
+})
+
+describe('ended sessions look like 403 to Frappe', () => {
+  it('turns a 403 into "session ended" only when the session check fails; a genuine refusal stays a 403', async () => {
+    let sessionAlive = true
+    const transport: Transport = async (url) => {
+      if (url.endsWith('get_logged_user')) return sessionAlive ? json(200, { message: 'u@example.test' }) : json(401, {})
+      if (url.includes('/api/resource/User/')) return json(200, { data: { full_name: 'U' } })
+      return json(403, { exc_type: 'PermissionError' }) // what both "no role" and "ended session" look like
+    }
+    const auth: CredentialAuth = { login: async () => ({ status: 'ok' }), restore: async () => false, end: async () => undefined }
+    const s = new PasswordSession({ baseUrl: 'http://x', auth, transport })
+    const c = new FrappeClient({ baseUrl: 'http://x', transport, tokens: s })
+    await s.signIn('u', 'p')
+    await expect(c.list('GL Entry', { fields: ['name'] })).rejects.toMatchObject({ code: 'forbidden' })
+    expect(s.getState().status).toBe('signed-in')
+    sessionAlive = false
+    await new Promise((r) => setTimeout(r, 5_100)) // the shared check is reused for a few seconds
+    await expect(c.list('GL Entry', { fields: ['name'] })).rejects.toMatchObject({ code: 'unauthenticated' })
+    expect(s.getState()).toEqual({ status: 'signed-out', reason: 'expired' })
+  }, 15_000)
 })

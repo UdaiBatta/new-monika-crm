@@ -11,57 +11,59 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 interface Fake {
   platform: Platform
-  secrets: Map<string, string>
-  requests: string[]
+  server: { alive: boolean; stored: boolean; passwordsSeen: string[] }
 }
 
-/** A tiny stand-in for the server: enough routes for sign-in, the dashboard and two list screens. */
-function fakeServer(opts: { password?: string; forbidden?: string[]; refreshOk?: boolean } = {}): Fake {
-  const secrets = new Map<string, string>()
-  const requests: string[] = []
+/** A tiny stand-in for the server and the Windows layer: one user, one session, optional two-factor step. */
+function fakeServer(opts: { twoFactor?: boolean; forbidden?: string[]; startSignedIn?: boolean } = {}): Fake {
+  const server = { alive: !!opts.startSignedIn, stored: !!opts.startSignedIn, passwordsSeen: [] as string[] }
   const platform: Platform = {
-    store: {
-      get: async (k) => secrets.get(k) ?? null,
-      set: async (k, v) => void secrets.set(k, v),
-      delete: async (k) => void secrets.delete(k),
-    },
-    flow: {
-      obtainAuthorizationCode: async (req) => {
-        if (req.password !== (opts.password ?? 'right')) throw new ApiError('unauthenticated', 'Incorrect username or password.')
-        return { code: 'code-1', state: req.state }
+    store: { get: async () => null, set: async () => undefined, delete: async () => undefined },
+    credentials: {
+      async login(req) {
+        if (req.tmpId) {
+          if (req.otp !== '123456') throw new ApiError('unauthenticated', 'Incorrect verification code.')
+        } else {
+          server.passwordsSeen.push(req.password ?? '')
+          if (req.username !== 'sales@example.test' || req.password !== 'right') throw new ApiError('unauthenticated', 'Incorrect username or password.')
+          if (opts.twoFactor) return { status: 'verification', tmpId: 'T1', method: 'OTP App' }
+        }
+        server.alive = server.stored = true
+        return { status: 'ok' }
+      },
+      restore: async () => server.stored,
+      async end(_b, o) {
+        server.stored = false
+        if (o.revoke) server.alive = false
       },
     },
-    transport: async (url, init) => {
+    transport: async (url) => {
       const path = decodeURIComponent(url.replace(BASE, ''))
-      requests.push(path)
-      if (path.includes('oauth2.get_token')) {
-        const body = String(init.body)
-        if (body.includes('refresh_token') && opts.refreshOk === false) return json(401, { error: 'invalid_grant' })
-        return json(200, { access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 3600, token_type: 'Bearer' })
-      }
-      if (path.includes('openid_profile')) return json(200, { email: 'sales@example.test', name: 'Sales Tester' })
+      // like real Frappe: an ended session is a guest, who is "not permitted" on resources and only told "not logged in" by get_logged_user
+      if (!server.alive) return path.includes('get_logged_user') ? json(401, {}) : json(403, { exc_type: 'PermissionError' })
+      if (path.includes('get_logged_user')) return json(200, { message: 'sales@example.test' })
+      if (path.includes('/api/resource/User/')) return json(200, { data: { full_name: 'Sales Tester' } })
       if ((opts.forbidden ?? []).some((d) => path.includes(d))) return json(403, { exc_type: 'PermissionError' })
       if (path.includes('get_count')) return json(200, { message: 7 })
       if (path.includes('/api/resource/Customer')) {
-        if (path.includes('count(name)')) return json(200, { data: [{ total: 1 }] })
         return json(200, { data: [{ name: 'CUST-1', customer_name: 'Alpha Industries', customer_group: 'Commercial', territory: 'Maharashtra', mobile_no: null, email_id: null, disabled: 0, modified: '2026-10-19 10:00:00' }] })
       }
       if (path.includes('/api/resource/')) return json(200, { data: [{ total: 0 }] })
       return json(404, {})
     },
   }
-  return { platform, secrets, requests }
+  return { platform, server }
 }
 
 function mount(fake: Fake) {
   return render(
-    <AuthProvider platform={fake.platform} clientId="client-1" initialServerUrl={BASE}>
+    <AuthProvider platform={fake.platform} initialServerUrl={BASE}>
       <App />
     </AuthProvider>,
   )
 }
 
-async function signIn(password: string) {
+async function signIn(password = 'right') {
   fireEvent.change(await screen.findByLabelText('Email or username'), { target: { value: 'sales@example.test' } })
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } })
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
@@ -73,26 +75,34 @@ afterEach(() => {
 })
 
 describe('desktop app', () => {
-  it('shows the sign-in screen first and refuses a wrong password with a plain message', async () => {
+  it('opens on the in-app sign-in screen', async () => {
+    mount(fakeServer())
+    expect(await screen.findByLabelText('Email or username')).toBeTruthy()
+    const password = screen.getByLabelText('Password') as HTMLInputElement
+    expect(password.type).toBe('password')
+    expect(password.autocomplete).toBe('off')
+  })
+
+  it('refuses a wrong password in plain words and empties the password box', async () => {
     mount(fakeServer())
     await signIn('wrong')
     expect((await screen.findByRole('alert')).textContent).toContain('Incorrect username or password.')
+    expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe('')
     expect(screen.queryByText('Dashboard')).toBeNull()
   })
 
-  it('signs in, reads real figures into the dashboard and keeps the refresh token only in secure storage', async () => {
-    const fake = fakeServer()
-    mount(fake)
-    await signIn('right')
+  it('signs in and goes straight to the dashboard with real figures; the password is gone from the page', async () => {
+    mount(fakeServer())
+    await signIn()
     expect(await screen.findByText('Active customers')).toBeTruthy()
     await waitFor(() => expect(screen.getAllByText('7').length).toBeGreaterThan(0))
-    expect(fake.secrets.get(`refresh_token::${BASE}`)).toBe('refresh-1')
     expect(screen.getByText('Sales Tester')).toBeTruthy()
+    expect(document.body.innerHTML).not.toContain('right')
   })
 
   it('shows "No access" on the cards a role may not read, without blanking the rest', async () => {
     mount(fakeServer({ forbidden: ['/api/resource/Bin'] }))
-    await signIn('right')
+    await signIn()
     await screen.findByText('Active customers')
     expect(await screen.findByText('No access')).toBeTruthy()
     expect(screen.getAllByText('7').length).toBeGreaterThan(0)
@@ -100,39 +110,63 @@ describe('desktop app', () => {
 
   it('lists customers from the server', async () => {
     mount(fakeServer())
-    await signIn('right')
+    await signIn()
     fireEvent.click(await screen.findByRole('link', { name: /Customers/ }))
     expect(await screen.findByText('Alpha Industries')).toBeTruthy()
     expect(screen.getByText('7 records')).toBeTruthy() // the total comes from the server's count, not from the rows on screen
   })
 
   it('shows a permission message instead of an empty table when a list is forbidden', async () => {
-    mount(fakeServer({ forbidden: ['/api/resource/Customer'] }))
-    await signIn('right')
+    mount(fakeServer({ forbidden: ['get_count'] }))
+    await signIn()
     fireEvent.click(await screen.findByRole('link', { name: /Customers/ }))
     expect((await screen.findByRole('alert')).textContent).toContain('No access')
   })
 
-  it('returns to sign-in on sign out and forgets the saved session', async () => {
+  it('signs out: back to the sign-in screen and the server session is ended', async () => {
     const fake = fakeServer()
     mount(fake)
-    await signIn('right')
+    await signIn()
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
     expect(await screen.findByLabelText('Email or username')).toBeTruthy()
-    expect(fake.secrets.size).toBe(0)
+    expect(fake.server.alive).toBe(false)
+    expect(fake.server.stored).toBe(false)
   })
 
-  it('restores a saved session on start and tells the user when it has expired', async () => {
-    const ok = fakeServer()
-    ok.secrets.set(`refresh_token::${BASE}`, 'refresh-1')
-    mount(ok)
+  it('continues a saved session on start without asking for a password', async () => {
+    mount(fakeServer({ startSignedIn: true }))
     expect(await screen.findByText('Active customers')).toBeTruthy()
-    cleanup()
+  })
 
-    const expired = fakeServer({ refreshOk: false })
-    expired.secrets.set(`refresh_token::${BASE}`, 'old')
-    mount(expired)
+  it('tells the user when the saved session has expired on the server', async () => {
+    const fake = fakeServer({ startSignedIn: true })
+    fake.server.alive = false
+    mount(fake)
     expect(await screen.findByText('Your session has ended. Please sign in again.')).toBeTruthy()
-    expect(expired.secrets.size).toBe(0)
+    expect(fake.server.stored).toBe(false)
+  })
+
+  it('returns to sign-in when the session is revoked while the app is open', async () => {
+    const fake = fakeServer()
+    mount(fake)
+    await signIn()
+    fireEvent.click(await screen.findByRole('link', { name: /Customers/ }))
+    await screen.findByText('Alpha Industries')
+    fake.server.alive = false // e.g. an administrator logged this user out on the server
+    fireEvent.click(screen.getByRole('link', { name: /Products/ }))
+    expect(await screen.findByText('Your session has ended. Please sign in again.')).toBeTruthy()
+    expect(fake.server.stored).toBe(false)
+  })
+
+  it('asks for the two-factor code when the server requires it', async () => {
+    mount(fakeServer({ twoFactor: true }))
+    await signIn()
+    const field = await screen.findByLabelText('Verification code')
+    fireEvent.change(field, { target: { value: '000000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Incorrect verification code.')
+    fireEvent.change(await screen.findByLabelText('Verification code'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }))
+    expect(await screen.findByText('Active customers')).toBeTruthy()
   })
 })
