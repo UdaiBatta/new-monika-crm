@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FrappeClient, type Transport } from '@monika/api-client'
-import { customerSpec, saveQuotation, validateDraft, inr, listCustomers, loadOwnerDashboard, periodFor, inrCompact, lookupScanned, orderByClause, stockForItems, loadDashboard } from './index'
+import { customerSpec, readiness, parseSerials, validateEntries, saveQuotation, validateDraft, inr, listCustomers, loadOwnerDashboard, periodFor, inrCompact, lookupScanned, orderByClause, stockForItems, loadDashboard } from './index'
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 
@@ -201,5 +201,40 @@ describe('quotations', () => {
     const { client, calls } = clientFor(() => json(200, {}))
     await expect(saveQuotation(client, { party_name: 'A', items: [] })).rejects.toMatchObject({ code: 'validation' })
     expect(calls).toHaveLength(0)
+  })
+})
+
+describe('receiving and dispatch entries', () => {
+  const lines = [
+    { idx: 0, item_code: 'VFD', item_name: '', uom: 'Nos', warehouse: 'W', pending: 2, serialized: true },
+    { idx: 1, item_code: 'CABLE', item_name: '', uom: 'm', warehouse: 'W', pending: 100, serialized: false },
+  ]
+  it('reads scanned serials separated by lines, spaces or commas', () => {
+    expect(parseSerials('A1\nA2, A3 ;A4\n\n')).toEqual(['A1', 'A2', 'A3', 'A4'])
+  })
+  it('needs exactly one distinct serial per serial-tracked unit, and no more than is open', () => {
+    expect(validateEntries(lines, [{ idx: 0, qty: 2, serials: ['A1', 'A2'] }, { idx: 1, qty: 12.5, serials: [] }])).toEqual([])
+    expect(validateEntries(lines, [{ idx: 0, qty: 2, serials: ['A1'] }])).toEqual(['VFD: 1 serial number for 2 units. Every unit needs its own.'])
+    expect(validateEntries(lines, [{ idx: 0, qty: 2, serials: ['A1', 'A1'] }])).toContain('VFD: the same serial number is entered twice.')
+    expect(validateEntries(lines, [{ idx: 0, qty: 3, serials: ['A1', 'A2', 'A3'] }])[0]).toMatch(/more than the 2 still open/)
+    expect(validateEntries(lines, [{ idx: 0, qty: 1.5, serials: ['A1'] }])).toContain('VFD: serial-tracked items are counted in whole units.')
+    expect(validateEntries(lines, [])).toEqual(['Enter a quantity on at least one line.'])
+  })
+})
+
+describe('dispatch readiness', () => {
+  it('hands stock to the earliest-promised orders first and never counts the same units twice', () => {
+    const r = readiness(
+      [{ name: 'B', due: '2026-11-02' }, { name: 'A', due: '2026-11-01' }, { name: 'C', due: '' }],
+      [
+        { order: 'A', item_code: 'VFD', warehouse: 'W', remaining: 3 },
+        { order: 'B', item_code: 'VFD', warehouse: 'W', remaining: 2 },
+        { order: 'C', item_code: 'MCB', warehouse: 'W', remaining: 1 },
+      ],
+      [{ item_code: 'VFD', warehouse: 'W', actual: 4 }, { item_code: 'MCB', warehouse: 'X', actual: 9 }],
+    )
+    expect(r['A']).toEqual({ ready: true, short: [] })
+    expect(r['B']).toEqual({ ready: false, short: ['VFD'] }) // only 1 left after A
+    expect(r['C']).toEqual({ ready: false, short: ['MCB'] }) // stock is in another warehouse
   })
 })

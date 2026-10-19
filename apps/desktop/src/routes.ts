@@ -1,5 +1,5 @@
 import {
-  BarChart3, Bell, TrendingUp, Boxes, ClipboardList, CreditCard, FileText, HandCoins, Landmark, LayoutDashboard, ListChecks, MessageSquareText,
+  BarChart3, Bell, TrendingUp, Gauge, Boxes, ClipboardList, CreditCard, FileText, HandCoins, Landmark, LayoutDashboard, ListChecks, MessageSquareText,
   PackageCheck, Receipt, ScanBarcode, Settings, ShoppingCart, Target, Truck, Users, Warehouse, type LucideIcon,
 } from 'lucide-react'
 
@@ -49,6 +49,7 @@ export const NAV: NavSection[] = [
   {
     label: 'Inventory',
     items: [
+      { path: '/inventory', label: 'Inventory overview', icon: Gauge, doctype: 'Bin' },
       { path: '/products', label: 'Products and stock', icon: Boxes, doctype: 'Item' },
       { path: '/serials', label: 'Serialized units', icon: ScanBarcode, doctype: 'Serial No' },
       { path: '/stock-moves', label: 'Stock movements', icon: Warehouse, doctype: 'Stock Ledger Entry' },
@@ -129,6 +130,12 @@ export function describe(path: string): Place {
       crumbs: [{ label: list?.section ?? '' }, { label: list?.label ?? doctype, path: t?.list }, { label: isNew ? 'New' : name }],
     }
   }
+  const work = /^\/(receive|dispatch)\/(.+)$/.exec(pathname)
+  if (work) {
+    const name = decode(work[2]!)
+    const receive = work[1] === 'receive'
+    return { title: `${receive ? 'Receive' : 'Dispatch'}: ${name}`, icon: receive ? PackageCheck : Truck, section: 'Inventory', crumbs: [{ label: 'Inventory' }, { label: 'Inventory overview', path: '/inventory' }, { label: `${receive ? 'Receive against' : 'Dispatch against'} ${name}` }] }
+  }
   const customer = /^\/customers\/(.+)$/.exec(pathname)
   if (customer) {
     const name = decode(customer[1]!)
@@ -149,5 +156,6 @@ export function moduleOf(path: string): string {
   const record = /^\/r\/([^/]+)\//.exec(pathname)
   if (record) return RECORD_TYPES[decode(record[1]!)]?.list ?? '/'
   if (pathname.startsWith('/customers')) return '/customers'
+  if (pathname.startsWith('/receive/') || pathname.startsWith('/dispatch/')) return '/inventory'
   return pathname
 }

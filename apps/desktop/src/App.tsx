@@ -9,6 +9,7 @@ import { Login } from './pages/Login'
 import { RecordPage } from './pages/Record'
 import { QuotationWorkspace } from './pages/QuotationWorkspace'
 import { SalesOverview } from './pages/SalesOverview'
+import { InventoryOverview, StockWork } from './pages/Inventory'
 import { AppShell } from './shell/AppShell'
 import { WorkspaceProvider } from './workspace'
 import { Loading } from './ui'
@@ -27,6 +28,9 @@ function Workspace() {
       <Route path="/quotations" element={<Quotations />} />
       <Route path="/orders" element={<SalesOrders />} />
       <Route path="/delivery-notes" element={<DeliveryNotes />} />
+      <Route path="/inventory" element={<InventoryOverview />} />
+      <Route path="/receive/:name" element={<StockWork kind="receive" />} />
+      <Route path="/dispatch/:name" element={<StockWork kind="dispatch" />} />
       <Route path="/products" element={<Products />} />
       <Route path="/serials" element={<SerialUnits />} />
       <Route path="/stock-moves" element={<StockMovements />} />

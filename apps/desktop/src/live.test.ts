@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { FrappeClient, PasswordSession, createFetchCredentials, type SecureStore } from '@monika/api-client'
-import { addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
+import { createStockDraft, openLines, serialHistory, serialsInStock, submitStockDocument, addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
 
 const BASE = process.env['MONIKA_LIVE_URL']
 const USER = process.env['MONIKA_DEV_USER'] ?? ''
@@ -261,5 +261,51 @@ describe.skipIf(!BASE)('live sales workflow (as the Sales User)', () => {
     await addInteraction(c, 'Customer', 'Test Customer A Pvt Ltd', 'Live test: called about panel quotation', USER)
     const list = await listInteractions(c, 'Customer', 'Test Customer A Pvt Ltd')
     expect(list[0]!.content).toContain('Live test')
+  })
+})
+
+describe.skipIf(!BASE || !process.env['MONIKA_OWNER_USER'])('live receiving and dispatch with serial numbers', () => {
+  async function as(who: 'OWNER' | 'STOCK') {
+    const store = memory()
+    const { auth, transport } = createFetchCredentials({ fetch, store })
+    const session = new PasswordSession({ baseUrl: BASE!, auth, transport })
+    await session.signIn(process.env[`MONIKA_${who}_USER`]!, process.env[`MONIKA_${who}_PASSWORD`]!)
+    return new FrappeClient({ baseUrl: BASE!, transport, tokens: session })
+  }
+
+  it('purchase order → goods receipt with serials → sales order → delivery of a received serial → full serial history', async () => {
+    const c = await as('OWNER')
+    const tag = Date.now().toString(36).toUpperCase()
+    const supplier = (await c.list<{ name: string }>('Supplier', { fields: ['name'], pageLength: 1 }))[0]!.name
+    const po = await c.request<{ data: Record<string, unknown> }>('POST', '/api/resource/Purchase Order', { body: { supplier, schedule_date: '2026-12-31', items: [{ item_code: 'SYN-PLC-40', qty: 2, rate: 9000, schedule_date: '2026-12-31' }] } })
+    await c.call('frappe.client.submit', { doc: po.data }, 'POST')
+    const poName = String(po.data['name'])
+
+    const lines = await openLines(c, 'receive', poName)
+    expect(lines).toMatchObject([{ item_code: 'SYN-PLC-40', pending: 2, serialized: true }])
+    await expect(createStockDraft(c, 'receive', poName, [{ idx: 0, qty: 2, serials: [`LT-${tag}-1`] }])).rejects.toMatchObject({ code: 'validation' }) // 1 serial for 2 units
+    const pr = await createStockDraft(c, 'receive', poName, [{ idx: 0, qty: 2, serials: [`LT-${tag}-1`, `LT-${tag}-2`] }])
+    await submitStockDocument(c, 'Purchase Receipt', pr)
+    const sn = await c.get<Record<string, unknown>>('Serial No', `LT-${tag}-1`)
+    expect(sn['status']).toBe('Active')
+    expect(await openLines(c, 'receive', poName)).toHaveLength(0) // fully received
+
+    const so = await c.request<{ data: Record<string, unknown> }>('POST', '/api/resource/Sales Order', { body: { customer: 'Test Customer A Pvt Ltd', delivery_date: '2026-12-31', items: [{ item_code: 'SYN-PLC-40', qty: 1, delivery_date: '2026-12-31' }] } })
+    await c.call('frappe.client.submit', { doc: so.data }, 'POST')
+    const soName = String(so.data['name'])
+    const out = await openLines(c, 'dispatch', soName)
+    expect(await serialsInStock(c, 'SYN-PLC-40', out[0]!.warehouse)).toContain(`LT-${tag}-1`)
+    const dn = await createStockDraft(c, 'dispatch', soName, [{ idx: 0, qty: 1, serials: [`LT-${tag}-1`] }])
+    await submitStockDocument(c, 'Delivery Note', dn)
+    expect((await c.get<Record<string, unknown>>('Serial No', `LT-${tag}-1`))['status']).toBe('Delivered')
+    const history = await serialHistory(c, `LT-${tag}-1`)
+    expect(history.map((h) => `${h.voucher_type}:${h.voucher_no}:${h.direction}`)).toEqual([`Purchase Receipt:${pr}:Inward`, `Delivery Note:${dn}:Outward`])
+  }, 120_000)
+
+  it('records the current gap: the Stock User role cannot create a receipt from a purchase order (no access to the company address)', async () => {
+    const c = await as('STOCK')
+    const po = (await c.list<{ name: string }>('Purchase Order', { fields: ['name'], filters: [['docstatus', '=', 1], ['per_received', '<', 100]], pageLength: 1 }))[0]
+    if (!po) return
+    await expect(openLines(c, 'receive', po.name)).rejects.toMatchObject({ code: 'forbidden' })
   })
 })

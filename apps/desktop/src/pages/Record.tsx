@@ -13,6 +13,8 @@ import { isApiError } from '@monika/api-client'
 import { submitSalesOrder } from '@monika/domain'
 import { Button } from '@/components/ui/button'
 import { Interactions } from './Interactions'
+import { SerialHistory } from './Inventory'
+import { useWorkspace } from '@/workspace'
 
 type Doc = Record<string, unknown>
 type Kind = 'text' | 'date' | 'money' | 'percent' | 'qty' | { link: string }
@@ -154,6 +156,7 @@ export function RecordPage() {
   const user = state.status === 'signed-in' ? state.user.email : ''
   const [actionError, setActionError] = useState<string>()
   const [acting, setActing] = useState(false)
+  const ws = useWorkspace()
   const layout = LAYOUT[doctype]
   const [doc, reload] = useAsync(async (s) => {
     if (!layout) return null
@@ -182,6 +185,8 @@ export function RecordPage() {
               </div>
               <div className="flex items-center gap-2">
                 {status && <Badge tone={/cancel|lost|overdue/i.test(status) ? 'danger' : /draft|unpaid|to /i.test(status) ? 'warning' : 'info'}>{status}</Badge>}
+                {doctype === 'Purchase Order' && d['docstatus'] === 1 && Number(d['per_received']) < 100 && <Button onClick={() => ws.openTab(`/receive/${encodeURIComponent(name)}`)}>Receive goods</Button>}
+                {doctype === 'Sales Order' && d['docstatus'] === 1 && Number(d['per_delivered']) < 100 && <Button onClick={() => ws.openTab(`/dispatch/${encodeURIComponent(name)}`)}>Dispatch</Button>}
                 {doctype === 'Sales Order' && d['docstatus'] === 0 && (
                   <Button
                     disabled={acting}
@@ -222,6 +227,7 @@ export function RecordPage() {
             )}
             {actionError && <p role="alert" className="m-0 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">{actionError}</p>}
             {doctype === 'Item' && <ItemPanels code={name} />}
+            {doctype === 'Serial No' && <SerialHistory serial={name} />}
             {(doctype === 'CRM Lead' || doctype === 'CRM Deal' || doctype === 'Sales Order') && <Interactions doctype={doctype} name={name} user={user} />}
             {doc.data.links.length > 0 && <div className="grid gap-4 xl:grid-cols-2">{doc.data.links.map((g) => <Group key={g.label} g={g} />)}</div>}
           </div>
