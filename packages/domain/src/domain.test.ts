@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FrappeClient, type Transport } from '@monika/api-client'
-import { customerSpec, inr, listCustomers, loadOwnerDashboard, periodFor, inrCompact, lookupScanned, orderByClause, stockForItems, loadDashboard } from './index'
+import { customerSpec, saveQuotation, validateDraft, inr, listCustomers, loadOwnerDashboard, periodFor, inrCompact, lookupScanned, orderByClause, stockForItems, loadDashboard } from './index'
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 
@@ -167,5 +167,39 @@ describe('owner dashboard', () => {
     const d = await loadOwnerDashboard(client, periodFor('30d', now), now)
     expect(d.payables).toMatchObject({ ok: false, error: { code: 'forbidden' } })
     expect(d.receivables.ok).toBe(true)
+  })
+})
+
+describe('quotations', () => {
+  it('checks a draft before sending it', () => {
+    expect(validateDraft({ party_name: '', items: [] })).toEqual(['Choose a customer.', 'Add at least one product.'])
+    expect(validateDraft({ party_name: 'A', items: [{ item_code: 'X', qty: 0 }, { item_code: 'Y', qty: 1, rate: -1, discount_percentage: 120 }] })).toEqual([
+      'Line 1: quantity must be more than zero.',
+      'Line 2: price cannot be negative.',
+      'Line 2: discount must be between 0 and 100%.',
+    ])
+    expect(validateDraft({ party_name: 'A', transaction_date: '2026-10-20', valid_till: '2026-10-01', items: [{ item_code: 'X', qty: 1 }] })).toEqual(['"Valid till" cannot be before the quotation date.'])
+  })
+
+  it('saves a draft, then lets ERPNext apply the GST template it chose and compute the totals', async () => {
+    const seen: string[] = []
+    const { client } = clientFor((url) => {
+      const u = decodeURIComponent(url)
+      seen.push(u)
+      if (u.includes('get_taxes_and_charges')) return json(200, { message: [{ account_head: 'SGST', rate: 9 }, { account_head: 'CGST', rate: 9 }] })
+      if (u.endsWith('/api/resource/Quotation')) return json(200, { data: { name: 'Q-1', docstatus: 0, taxes_and_charges: 'Output GST In-state', taxes: [], items: [{ item_code: 'X', qty: 2, rate: 100, amount: 200 }], net_total: 200, grand_total: 200 } })
+      if (u.includes('/api/resource/Quotation/Q-1')) return json(200, { data: { name: 'Q-1', docstatus: 0, taxes_and_charges: 'Output GST In-state', taxes: [{ description: 'SGST', rate: 9, tax_amount: 18 }, { description: 'CGST', rate: 9, tax_amount: 18 }], items: [{ item_code: 'X', qty: 2, rate: 100, amount: 200 }], net_total: 200, total_taxes_and_charges: 36, grand_total: 236 } })
+      return json(404, {})
+    })
+    const q = await saveQuotation(client, { party_name: 'A', items: [{ item_code: 'X', qty: 2 }] })
+    expect(q.grand_total).toBe(236) // from the server, not added up in the app
+    expect(q.taxes.map((t) => t.tax_amount)).toEqual([18, 18])
+    expect(seen.filter((u) => u.includes('/api/resource/Quotation'))).toHaveLength(2)
+  })
+
+  it('refuses an invalid draft without calling the server', async () => {
+    const { client, calls } = clientFor(() => json(200, {}))
+    await expect(saveQuotation(client, { party_name: 'A', items: [] })).rejects.toMatchObject({ code: 'validation' })
+    expect(calls).toHaveLength(0)
   })
 })

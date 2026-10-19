@@ -1,5 +1,5 @@
 import {
-  BarChart3, Bell, Boxes, ClipboardList, CreditCard, FileText, HandCoins, Landmark, LayoutDashboard, ListChecks, MessageSquareText,
+  BarChart3, Bell, TrendingUp, Boxes, ClipboardList, CreditCard, FileText, HandCoins, Landmark, LayoutDashboard, ListChecks, MessageSquareText,
   PackageCheck, Receipt, ScanBarcode, Settings, ShoppingCart, Target, Truck, Users, Warehouse, type LucideIcon,
 } from 'lucide-react'
 
@@ -40,6 +40,7 @@ export const NAV: NavSection[] = [
   {
     label: 'Sales',
     items: [
+      { path: '/sales', label: 'Sales overview', icon: TrendingUp, doctype: 'Quotation' },
       { path: '/quotations', label: 'Quotations', icon: FileText, doctype: 'Quotation' },
       { path: '/orders', label: 'Sales orders', icon: ClipboardList, doctype: 'Sales Order' },
       { path: '/delivery-notes', label: 'Deliveries', icon: Truck, doctype: 'Delivery Note' },
@@ -120,11 +121,12 @@ export function describe(path: string): Place {
     const name = decode(record[2]!)
     const t = RECORD_TYPES[doctype]
     const list = ALL.find((i) => i.path === t?.list)
+    const isNew = name === 'new'
     return {
-      title: `${t?.label ?? doctype}: ${name}`,
+      title: isNew ? `New ${(t?.label ?? doctype).toLowerCase()}` : `${t?.label ?? doctype}: ${name}`,
       icon: t?.icon ?? FileText,
       section: list?.section ?? '',
-      crumbs: [{ label: list?.section ?? '' }, { label: list?.label ?? doctype, path: t?.list }, { label: name }],
+      crumbs: [{ label: list?.section ?? '' }, { label: list?.label ?? doctype, path: t?.list }, { label: isNew ? 'New' : name }],
     }
   }
   const customer = /^\/customers\/(.+)$/.exec(pathname)

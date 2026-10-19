@@ -28,10 +28,11 @@ interface Props<R> {
   emptyTitle: string
   emptyHint: string
   initialSearch?: string
+  actions?: ReactNode
 }
 
 /** Searchable, sortable, paged table with loading / empty / error / no-access states. Press "/" to search. */
-export function ListPage<R>({ title, subtitle, searchPlaceholder, columns, defaultSort, fetch, rowKey, onOpen, emptyTitle, emptyHint, initialSearch = '' }: Props<R>) {
+export function ListPage<R>({ title, subtitle, searchPlaceholder, columns, defaultSort, fetch, rowKey, onOpen, emptyTitle, emptyHint, initialSearch = '', actions }: Props<R>) {
   const { client } = useAuth()
   const [search, setSearch] = useTabMemory(`${title}:search:${initialSearch}`, initialSearch)
   const [sort, setSort] = useTabMemory<Sort>(`${title}:sort`, defaultSort)
@@ -69,7 +70,7 @@ export function ListPage<R>({ title, subtitle, searchPlaceholder, columns, defau
 
   return (
     <section className="page">
-      <PageHeader title={title} subtitle={subtitle} />
+      <PageHeader title={title} subtitle={subtitle} actions={actions} />
       <div className="toolbar">
         <input
           ref={input}

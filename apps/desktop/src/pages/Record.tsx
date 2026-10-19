@@ -8,6 +8,11 @@ import { useAsync } from '@/hooks'
 import { RECORD_TYPES } from '@/routes'
 import { Badge, ErrorPanel, Loading, describeError } from '@/ui'
 import { RecordLink, recordPath } from '@/workspace'
+import { useState } from 'react'
+import { isApiError } from '@monika/api-client'
+import { submitSalesOrder } from '@monika/domain'
+import { Button } from '@/components/ui/button'
+import { Interactions } from './Interactions'
 
 type Doc = Record<string, unknown>
 type Kind = 'text' | 'date' | 'money' | 'percent' | 'qty' | { link: string }
@@ -145,7 +150,10 @@ export function RecordPage() {
   const params = useParams()
   const doctype = decodeURIComponent(params['doctype'] ?? '')
   const name = decodeURIComponent(params['name'] ?? '')
-  const { client } = useAuth()
+  const { client, state } = useAuth()
+  const user = state.status === 'signed-in' ? state.user.email : ''
+  const [actionError, setActionError] = useState<string>()
+  const [acting, setActing] = useState(false)
   const layout = LAYOUT[doctype]
   const [doc, reload] = useAsync(async (s) => {
     if (!layout) return null
@@ -172,7 +180,29 @@ export function RecordPage() {
                 <h1 className="text-xl font-semibold text-foreground">{name}</h1>
                 {typeof d[layout.subtitle] === 'string' && d[layout.subtitle] !== name && <p className="text-[13px] text-muted-foreground">{String(d[layout.subtitle])}</p>}
               </div>
-              {status && <Badge tone={/cancel|lost|overdue/i.test(status) ? 'danger' : /draft|unpaid|to /i.test(status) ? 'warning' : 'info'}>{status}</Badge>}
+              <div className="flex items-center gap-2">
+                {status && <Badge tone={/cancel|lost|overdue/i.test(status) ? 'danger' : /draft|unpaid|to /i.test(status) ? 'warning' : 'info'}>{status}</Badge>}
+                {doctype === 'Sales Order' && d['docstatus'] === 0 && (
+                  <Button
+                    disabled={acting}
+                    onClick={async () => {
+                      if (!window.confirm(`Submit sales order ${name}? This confirms the order in ERPNext (stock is then reserved under ERPNext's rules).`)) return
+                      setActing(true)
+                      setActionError(undefined)
+                      try {
+                        await submitSalesOrder(client, name)
+                        reload()
+                      } catch (e) {
+                        setActionError(isApiError(e) ? e.message : 'The order was not submitted.')
+                      } finally {
+                        setActing(false)
+                      }
+                    }}
+                  >
+                    Submit sales order
+                  </Button>
+                )}
+              </div>
             </header>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-border bg-background p-4 lg:grid-cols-4">
               {layout.fields.map(([l, f, k]) => (
@@ -190,7 +220,9 @@ export function RecordPage() {
                 </table>
               </section>
             )}
+            {actionError && <p role="alert" className="m-0 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">{actionError}</p>}
             {doctype === 'Item' && <ItemPanels code={name} />}
+            {(doctype === 'CRM Lead' || doctype === 'CRM Deal' || doctype === 'Sales Order') && <Interactions doctype={doctype} name={name} user={user} />}
             {doc.data.links.length > 0 && <div className="grid gap-4 xl:grid-cols-2">{doc.data.links.map((g) => <Group key={g.label} g={g} />)}</div>}
           </div>
         )

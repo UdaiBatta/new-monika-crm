@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { FrappeClient, PasswordSession, createFetchCredentials, type SecureStore } from '@monika/api-client'
-import { itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
+import { addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
 
 const BASE = process.env['MONIKA_LIVE_URL']
 const USER = process.env['MONIKA_DEV_USER'] ?? ''
@@ -203,5 +203,63 @@ describe.skipIf(!BASE || !process.env['MONIKA_OWNER_USER'])('live record links (
     const bins = await client.list<{ projected_qty: number }>('Bin', { fields: ['projected_qty'], filters: [['item_code', '=', 'SYN-VFD-7K5']] })
     expect(item.stock.ok && item.stock.value.reduce((s, w) => s + w.projected, 0)).toBe(bins.reduce((s, b) => s + b.projected_qty, 0))
     expect(item.openOrders.ok && item.openOrders.value.length).toBeGreaterThan(0)
+  })
+})
+
+describe.skipIf(!BASE)('live sales workflow (as the Sales User)', () => {
+  async function sales() {
+    const store = memory()
+    const { auth, transport } = createFetchCredentials({ fetch, store })
+    const session = new PasswordSession({ baseUrl: BASE!, auth, transport })
+    await session.signIn(USER, PASSWORD)
+    return new FrappeClient({ baseUrl: BASE!, transport, tokens: session })
+  }
+
+  it('draft → edit → server totals with GST → submit → no edits → cancel-and-amend → sales order linked to the quotation', async () => {
+    const c = await sales()
+    const draft = await saveQuotation(c, { party_name: 'Test Customer A Pvt Ltd', items: [{ item_code: 'SYN-MCB-2P20', qty: 3 }] })
+    expect(draft.docstatus).toBe(0)
+    expect(draft.items[0]!.rate).toBeGreaterThan(0) // price came from ERPNext's price list
+    expect(draft.taxes.length).toBeGreaterThan(0) // GST rows from the template ERPNext chose
+    expect(draft.grand_total).toBeCloseTo(draft.net_total + draft.total_taxes_and_charges, 2)
+
+    const edited = await saveQuotation(c, { name: draft.name, party_name: 'Test Customer A Pvt Ltd', items: [{ item_code: 'SYN-MCB-2P20', qty: 4, rate: 450 }, { item_code: 'SYN-PLC-40', qty: 1 }] })
+    expect(edited.name).toBe(draft.name)
+    expect(edited.items).toHaveLength(2)
+    expect(edited.net_total).toBe(4 * 450 + edited.items[1]!.amount)
+    expect(edited.grand_total).toBeCloseTo(edited.net_total + edited.total_taxes_and_charges, 2)
+
+    await expect(saveQuotation(c, { party_name: 'Test Customer A Pvt Ltd', items: [{ item_code: 'SYN-MCB-2P20', qty: 0 }] })).rejects.toMatchObject({ code: 'validation' })
+
+    const submitted = await submitQuotation(c, draft.name)
+    expect(submitted.docstatus).toBe(1)
+    expect(submitted.status).toBe('Open')
+    await expect(saveQuotation(c, { name: draft.name, party_name: 'Test Customer A Pvt Ltd', items: [{ item_code: 'SYN-MCB-2P20', qty: 9 }] })).rejects.toBeTruthy() // submitted = final
+
+    await cancelQuotation(c, draft.name)
+    const amended = await amendQuotation(c, draft.name)
+    expect(amended.name).toBe(`${draft.name}-1`)
+    expect(amended.amended_from).toBe(draft.name)
+    expect(amended.docstatus).toBe(0)
+    expect(amended.items).toHaveLength(2)
+
+    await submitQuotation(c, amended.name)
+    const so = await makeSalesOrder(c, amended.name, '2026-12-31', 'TEST-PO-1')
+    const soDoc = await c.get<Record<string, unknown>>('Sales Order', so)
+    expect((soDoc['items'] as Record<string, unknown>[])[0]!['prevdoc_docname']).toBe(amended.name)
+    const links = await linkedRecords(c, 'Quotation', await c.get<Record<string, unknown>>('Quotation', amended.name))
+    expect(links[0]!.rows.ok && links[0]!.rows.value.map((r) => r.name)).toContain(so)
+  }, 90_000)
+
+  it('shows availability from the stock balances and records an interaction on the customer', async () => {
+    const c = await sales().catch(() => null)
+    if (!c) return
+    // sales users may not read stock balances; availability then reports no access instead of zero
+    const a = await availabilityFor(c, ['SYN-VFD-7K5']).then((v) => ({ ok: true as const, v }), (e) => ({ ok: false as const, e }))
+    if (a.ok) expect(a.v['SYN-VFD-7K5']!.available).toBe(Math.max(0, a.v['SYN-VFD-7K5']!.actual - a.v['SYN-VFD-7K5']!.reserved))
+    else expect(a.e).toMatchObject({ code: 'forbidden' })
+    await addInteraction(c, 'Customer', 'Test Customer A Pvt Ltd', 'Live test: called about panel quotation', USER)
+    const list = await listInteractions(c, 'Customer', 'Test Customer A Pvt Ltd')
+    expect(list[0]!.content).toContain('Live test')
   })
 })

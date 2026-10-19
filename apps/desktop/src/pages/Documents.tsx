@@ -8,6 +8,7 @@ import {
 import { ListPage, type Column } from '../ListPage'
 import { date, money, text } from '../format'
 import { Badge } from '../ui'
+import { Button } from '@/components/ui/button'
 
 type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info'
 const TONES: Record<string, Tone> = {
@@ -34,6 +35,8 @@ const today = () => localDay(new Date())
 
 export function Quotations() {
   const { view, q, item, open } = useView()
+  const { openTab } = useWorkspace()
+  void item
   const filters: FilterTuple[] = view === 'open' ? [['docstatus', '=', 1], ['status', '=', 'Open']] : []
   const columns: Column<QuotationRow>[] = [
     { header: 'Quotation', sortField: 'name', render: (r) => <strong>{r.name}</strong> },
@@ -43,7 +46,7 @@ export function Quotations() {
     { header: 'Total (incl. GST)', sortField: 'grand_total', align: 'right', render: (r) => money(r.grand_total) },
     { header: 'Status', sortField: 'status', render: (r) => status(r.status) },
   ]
-  return <ListPage key={view + q} title="Quotations" subtitle={view === 'open' ? 'Open: submitted and waiting for the customer' : 'All quotations'} searchPlaceholder="Search quotation or customer" columns={columns} defaultSort={{ field: 'transaction_date', dir: 'desc' }} fetch={withFilters(listQuotations, filters)} rowKey={(r) => r.name} onOpen={open('Quotation')} initialSearch={q} emptyTitle="No quotations" emptyHint="Quotations created from enquiries appear here." />
+  return <ListPage key={view + q} title="Quotations" subtitle={view === 'open' ? 'Open: submitted and waiting for the customer' : 'All quotations'} searchPlaceholder="Search quotation or customer" columns={columns} defaultSort={{ field: 'transaction_date', dir: 'desc' }} fetch={withFilters(listQuotations, filters)} rowKey={(r) => r.name} onOpen={open('Quotation')} initialSearch={q} emptyTitle="No quotations" emptyHint="Quotations created from enquiries appear here." actions={<Button size="sm" onClick={() => openTab('/r/Quotation/new')}>New quotation</Button>} />
 }
 
 export function SalesOrders() {

@@ -7,6 +7,8 @@ import { CustomerDetail } from './pages/CustomerDetail'
 import { Dashboard } from './pages/Dashboard'
 import { Login } from './pages/Login'
 import { RecordPage } from './pages/Record'
+import { QuotationWorkspace } from './pages/QuotationWorkspace'
+import { SalesOverview } from './pages/SalesOverview'
 import { AppShell } from './shell/AppShell'
 import { WorkspaceProvider } from './workspace'
 import { Loading } from './ui'
@@ -21,6 +23,7 @@ function Workspace() {
       <Route path="/opportunities" element={<Opportunities />} />
       <Route path="/customers" element={<Customers />} />
       <Route path="/customers/:name" element={<CustomerDetail />} />
+      <Route path="/sales" element={<SalesOverview />} />
       <Route path="/quotations" element={<Quotations />} />
       <Route path="/orders" element={<SalesOrders />} />
       <Route path="/delivery-notes" element={<DeliveryNotes />} />
@@ -34,6 +37,7 @@ function Workspace() {
       <Route path="/payments" element={<Payments />} />
       <Route path="/payables" element={<Payables />} />
       <Route path="/settings" element={<SettingsPage />} />
+      <Route path="/r/Quotation/:name" element={<QuotationWorkspace />} />
       <Route path="/r/:doctype/:name" element={<RecordPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
