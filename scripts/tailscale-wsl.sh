@@ -3,7 +3,7 @@
 #
 #   install   one-time: add Tailscale's apt repository and install the package, userspace networking, no autostart
 #   start     start the daemon and join the tailnet (first time prints a login link for you to open)
-#   serve     publish Frappe (:8000 -> https :443) and Metro (:8081 -> https :8443) to YOUR tailnet only
+#   serve     publish Frappe (:8000 -> https :443) and Metro (:8082 -> https :8443) to YOUR tailnet only
 #   status    daemon, Serve and Funnel state
 #   stop      remove Serve rules, leave the tailnet connection down, stop the daemon
 #
@@ -20,9 +20,10 @@ case "$cmd" in
     curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/${VERSION_CODENAME}.tailscale-keyring.list" | sudo tee /etc/apt/sources.list.d/tailscale.list >/dev/null
     sudo DEBIAN_FRONTEND=noninteractive apt-get update
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y tailscale
-    # userspace networking: no network interface is created inside WSL, so existing networking is untouched
+    # userspace networking: no network interface is created inside WSL, so existing networking is untouched.
+    # The SOCKS port is bound to 127.0.0.1 only and exists so checks can reach the private https address from this machine.
     printf 'PORT="41641"
-FLAGS="--tun=userspace-networking"
+FLAGS="--tun=userspace-networking --socks5-server=127.0.0.1:1055"
 ' | sudo tee /etc/default/tailscaled >/dev/null
     sudo systemctl disable --now tailscaled >/dev/null 2>&1 || true   # only runs while we are developing
     tailscale version | head -1
@@ -36,7 +37,7 @@ FLAGS="--tun=userspace-networking"
     ;;
   serve)
     sudo tailscale serve --bg --https=443 http://127.0.0.1:8000
-    sudo tailscale serve --bg --https=8443 http://127.0.0.1:8081
+    sudo tailscale serve --bg --https=8443 http://127.0.0.1:8082
     sudo tailscale serve status
     ;;
   status)

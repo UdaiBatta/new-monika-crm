@@ -28,6 +28,6 @@ Sign-in with the standard Frappe session, secure session storage, customers and 
 
 ## Chosen route: Tailscale inside the WSL development distro (private, no Funnel)
 * Tailscale runs **inside `monika-dev`** in userspace-networking mode, so there is no Windows driver, no administrator install and no Windows firewall change. It stops when the distro stops.
-* `tailscale serve` publishes **only** two things, **to devices in your tailnet only**: `https://<name>.<tailnet>.ts.net` → `127.0.0.1:8000` (Frappe) and `https://<name>.<tailnet>.ts.net:8443` → `127.0.0.1:8081` (Metro, for Expo Go). MariaDB (3307) and Redis are never published. **Funnel is never enabled** (`tailscale funnel status` must say off).
+* `tailscale serve` publishes **only** two things, **to devices in your tailnet only**: `https://<name>.<tailnet>.ts.net` → `127.0.0.1:8000` (Frappe) and `https://<name>.<tailnet>.ts.net:8443` → `127.0.0.1:8082` (Metro, for Expo Go). MariaDB (3307) and Redis are never published. **Funnel is never enabled** (`tailscale funnel status` must say off).
 * Frappe still sees ordinary requests: same sessions, same CSRF handling, same permissions. Nothing is relaxed.
 * If Metro through Serve misbehaves, fallback: set `EXPO_PACKAGER_PROXY_URL` to the https:8443 address.
