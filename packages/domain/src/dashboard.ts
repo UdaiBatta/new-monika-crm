@@ -12,7 +12,7 @@ export interface DashboardMetrics {
   receivables: Metric<number>
 }
 
-async function metric<T>(run: () => Promise<T>): Promise<Metric<T>> {
+export async function metric<T>(run: () => Promise<T>): Promise<Metric<T>> {
   try {
     return { ok: true, value: await run() }
   } catch (e) {

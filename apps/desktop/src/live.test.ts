@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { FrappeClient, PasswordSession, createFetchCredentials, type SecureStore } from '@monika/api-client'
-import { listCustomers, listDeals, listItems, listLeads, loadDashboard, lookupScanned, stockForItems } from '@monika/domain'
+import { listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
 
 const BASE = process.env['MONIKA_LIVE_URL']
 const USER = process.env['MONIKA_DEV_USER'] ?? ''
@@ -126,5 +126,57 @@ describe.skipIf(!BASE || !process.env['MONIKA_STOCK_USER'])('live scan lookup (w
   it('a sales user, who may not read serial numbers, is told so by the server', async () => {
     const client = await as(USER, PASSWORD)
     await expect(lookupScanned(client, 'SYN-VFD-00001')).rejects.toMatchObject({ code: 'forbidden' })
+  })
+})
+
+describe.skipIf(!BASE || !process.env['MONIKA_OWNER_USER'])('live owner dashboard (company-wide figures)', () => {
+  async function owner() {
+    const store = memory()
+    const { auth, transport } = createFetchCredentials({ fetch, store })
+    const session = new PasswordSession({ baseUrl: BASE!, auth, transport })
+    await session.signIn(process.env['MONIKA_OWNER_USER']!, process.env['MONIKA_OWNER_PASSWORD']!)
+    return new FrappeClient({ baseUrl: BASE!, transport, tokens: session })
+  }
+
+  it('every section loads for the owner, and the headline figures equal what the raw records add up to', async () => {
+    const client = await owner()
+    const d = await loadOwnerDashboard(client, periodFor('year'))
+    for (const [name, m] of Object.entries(d)) {
+      if (typeof m === 'object' && m !== null && 'ok' in m) expect(m, name).toMatchObject({ ok: true })
+    }
+    // receivables: independent sum of the raw open invoices
+    const raw = await client.list<{ outstanding_amount: number }>('Sales Invoice', { fields: ['outstanding_amount'], filters: [['docstatus', '=', 1], ['outstanding_amount', '>', 0]], pageLength: 1000 })
+    const expected = raw.reduce((s, r) => s + r.outstanding_amount, 0)
+    expect(d.receivables.ok && d.receivables.value.total).toBe(expected)
+    expect(d.receivables.ok && d.receivables.value.ageing.reduce((s, b) => s + b.amount, 0)).toBe(expected)
+    // stock: dashboard value equals the sum of the stock rows
+    const bins = await client.list<{ stock_value: number; actual_qty: number }>('Bin', { fields: ['stock_value', 'actual_qty'], pageLength: 1000 })
+    expect(d.inventory.ok && d.inventory.value.value).toBe(bins.reduce((s, b) => s + b.stock_value, 0))
+    expect(d.inventory.ok && d.inventory.value.units).toBe(bins.reduce((s, b) => s + b.actual_qty, 0))
+    // orders: count equals the server's own count
+    const openOrders = await client.count('Sales Order', [['docstatus', '=', 1], ['status', 'in', ['To Deliver and Bill', 'To Deliver']]])
+    expect(d.orders.ok && d.orders.value.count).toBe(openOrders)
+    // the drill-down lists show exactly the records the figures were built from
+    const openInvoices = await listSalesInvoices(client, { page: 1, pageSize: 1, filters: [['docstatus', '=', 1], ['outstanding_amount', '>', 0]] })
+    expect(d.receivables.ok && d.receivables.value.invoices).toBe(openInvoices.total)
+    const openOrdersList = await listSalesOrders(client, { page: 1, pageSize: 1, filters: [['docstatus', '=', 1], ['status', 'in', ['To Deliver and Bill', 'To Deliver']]] })
+    expect(d.orders.ok && d.orders.value.count).toBe(openOrdersList.total)
+    const drafts = await listDeliveryNotes(client, { page: 1, pageSize: 1, filters: [['docstatus', '=', 0]] })
+    expect(d.deliveries.ok && d.deliveries.value.draftNotes).toBe(drafts.total)
+    const recent = d.recent.ok ? d.recent.value : []
+    expect(new Set(recent.map((r) => r.doctype)).size).toBeGreaterThan(2) // a mix of record types, newest first
+    console.log(JSON.stringify({ receivables: d.receivables, sales: d.sales.ok && { total: d.sales.value.total, invoices: d.sales.value.invoices }, orders: d.orders.ok && d.orders.value.count, inventory: d.inventory, team: d.team }, null, 1).slice(0, 2500))
+  })
+
+  it('a sales user gets "no access" on the financial sections but keeps the sections the role may read', async () => {
+    const store = memory()
+    const { auth, transport } = createFetchCredentials({ fetch, store })
+    const session = new PasswordSession({ baseUrl: BASE!, auth, transport })
+    await session.signIn(USER, PASSWORD)
+    const client = new FrappeClient({ baseUrl: BASE!, transport, tokens: session })
+    const d = await loadOwnerDashboard(client, periodFor('year'))
+    expect(d.payables).toMatchObject({ ok: false, error: { code: 'forbidden' } })
+    expect(d.receivables).toMatchObject({ ok: false, error: { code: 'forbidden' } })
+    expect(d.enquiries.ok || d.pipeline.ok || d.quotations.ok || d.orders.ok).toBe(true)
   })
 })

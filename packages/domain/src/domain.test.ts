@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FrappeClient, type Transport } from '@monika/api-client'
-import { customerSpec, listCustomers, lookupScanned, orderByClause, stockForItems, loadDashboard } from './index'
+import { customerSpec, inr, listCustomers, loadOwnerDashboard, periodFor, inrCompact, lookupScanned, orderByClause, stockForItems, loadDashboard } from './index'
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 
@@ -91,5 +91,81 @@ describe('scan lookup', () => {
   it('reports a role without access instead of pretending the serial does not exist', async () => {
     const { client } = clientFor(routes)
     await expect(lookupScanned(client, 'FORBIDDEN')).rejects.toMatchObject({ code: 'forbidden' })
+  })
+})
+
+describe('owner dashboard', () => {
+  it('formats rupees the Indian way, in full and compact', () => {
+    expect(inr(1234567.5)).toBe('₹12,34,567.50')
+    expect(inr(100000)).toBe('₹1,00,000')
+    expect(inr(-47100)).toBe('-₹47,100')
+    expect(inrCompact(145512)).toBe('₹1.46 L')
+    expect(inrCompact(51460000)).toBe('₹5.15 Cr')
+    expect(inrCompact(999)).toBe('₹999')
+  })
+
+  it('builds periods from the local calendar date', () => {
+    const now = new Date(2026, 9, 19, 23, 30) // late evening: must still be the 19th
+    expect(periodFor('30d', now)).toEqual({ from: '2026-09-20', to: '2026-10-19', label: 'Last 30 days' })
+    expect(periodFor('month', now).from).toBe('2026-10-01')
+    expect(periodFor('quarter', now).from).toBe('2026-10-01')
+    expect(periodFor('year', now).from).toBe('2026-01-01')
+  })
+
+  const routes = (url: string) => {
+    const u = decodeURIComponent(url)
+    if (u.includes('/Purchase Invoice')) return json(403, {})
+    if (u.includes('get_count')) return json(200, { message: 4 })
+    if (u.includes('/Sales Invoice') && u.includes('posting_date') && u.includes('group_by')) return json(200, { data: [{ posting_date: '2026-10-18', total: 1000, n: 1 }, { posting_date: '2026-10-19', total: 2500, n: 2 }] })
+    if (u.includes('/Sales Invoice') && u.includes('posting_date')) return json(200, { data: [{ total: 2000 }] })
+    if (u.includes('/Sales Invoice')) return json(200, { data: [{ customer: 'Alpha', due_date: '2026-10-19', outstanding_amount: 1000 }, { customer: 'Alpha', due_date: '2026-10-01', outstanding_amount: 500 }, { customer: 'Beta', due_date: '2026-07-01', outstanding_amount: 250 }, { customer: 'Gamma', due_date: '2026-11-30', outstanding_amount: 100 }] })
+    if (u.includes('/CRM Lead') && u.includes('"source"')) return json(200, { data: [{ source: 'Website', n: 2 }, { source: null, n: 1 }] })
+    if (u.includes('/CRM Lead') && u.includes('"status"')) return json(200, { data: [{ status: 'New', n: 1 }, { status: 'Qualified', n: 2 }] })
+    if (u.includes('/CRM Lead')) return json(200, { data: [{ lead_owner: 'a@x', n: 3 }] })
+    if (u.includes('/CRM Deal') && u.includes('deal_owner')) return json(200, { data: [{ deal_owner: 'a@x', n: 2 }] })
+    if (u.includes('/CRM Deal')) return json(200, { data: [{ status: 'Negotiation', n: 1, value: 85000 }, { status: 'Demo/Making', n: 1, value: 120000 }] })
+    if (u.includes('/Quotation') && u.includes('group_by=owner')) return json(200, { data: [{ owner: 'a@x', n: 2, value: 5000 }] })
+    if (u.includes('/Quotation')) return json(200, { data: [{ status: 'Open', n: 1, value: 74600 }, { status: 'Ordered', n: 1, value: 74600 }] })
+    if (u.includes('/Sales Order')) return json(200, { data: [{ name: 'SO-1', customer: 'Alpha', grand_total: 1000, per_delivered: 50, delivery_date: '2026-11-01', status: 'To Deliver and Bill' }, { name: 'SO-2', customer: 'Beta', grand_total: 400, per_delivered: 0, delivery_date: null, status: 'To Deliver and Bill' }] })
+    if (u.includes('/Payment Entry')) return json(200, { data: [{ total: 20000, n: 1 }] })
+    if (u.includes('/Purchase Order')) return json(200, { data: [{ value: 151600, n: 1 }] })
+    if (u.includes('/Bin') && u.includes('group_by')) return json(200, { data: [{ item_code: 'A', onHand: 3, reserved: 17, projected: -14 }, { item_code: 'B', onHand: 8, reserved: 0, projected: 8 }] })
+    if (u.includes('/Bin')) return json(200, { data: [{ units: 11, value: 69008, reserved: 17 }] })
+    if (/\/(Delivery Note|Item|Sales Order)\b/.test(u)) return json(200, { data: [] })
+    return json(404, {})
+  }
+
+  it('computes every section from the records, with definitions that hold', async () => {
+    const { client } = clientFor(routes)
+    const now = new Date(2026, 9, 19, 12, 0)
+    const d = await loadOwnerDashboard(client, periodFor('30d', now), now)
+    expect(d.sales).toEqual({ ok: true, value: { total: 3500, invoices: 3, previousTotal: 2000, daily: [{ date: '2026-10-18', total: 1000 }, { date: '2026-10-19', total: 2500 }] } })
+    expect(d.enquiries).toMatchObject({ ok: true, value: { total: 3, bySource: [{ source: 'Website', count: 2 }, { source: 'Not recorded', count: 1 }] } })
+    expect(d.pipeline).toMatchObject({ ok: true, value: { count: 2, value: 205000 } })
+    expect(d.quotations).toMatchObject({ ok: true, value: { open: { count: 1, value: 74600 } } })
+    // 50% delivered of 1000 leaves 500 pending, nothing delivered of 400 leaves 400
+    expect(d.orders).toMatchObject({ ok: true, value: { count: 2, value: 1400, pendingValue: 900 } })
+    expect(d.receivables).toEqual({
+      ok: true,
+      value: {
+        total: 1850,
+        overdue: 750,
+        invoices: 4,
+        ageing: [{ label: 'Not yet due', amount: 1100 }, { label: '1–30 days late', amount: 500 }, { label: '31–60 days late', amount: 0 }, { label: 'Over 60 days late', amount: 250 }],
+        topDebtors: [{ customer: 'Alpha', outstanding: 1500 }, { customer: 'Beta', outstanding: 250 }, { customer: 'Gamma', outstanding: 100 }],
+        truncated: false,
+      },
+    })
+    expect(d.collected).toEqual({ ok: true, value: { total: 20000, payments: 1 } })
+    expect(d.inventory).toMatchObject({ ok: true, value: { units: 11, value: 69008, reserved: 17, short: [{ item_code: 'A', projected: -14 }] } })
+    expect(d.team).toMatchObject({ ok: true, value: [{ user: 'a@x', enquiries: 3, deals: 2, quotations: 2, quotationValue: 5000 }] })
+  })
+
+  it('keeps going when a section is forbidden, and reports it on that section only', async () => {
+    const { client } = clientFor(routes)
+    const now = new Date(2026, 9, 19, 12, 0)
+    const d = await loadOwnerDashboard(client, periodFor('30d', now), now)
+    expect(d.payables).toMatchObject({ ok: false, error: { code: 'forbidden' } })
+    expect(d.receivables.ok).toBe(true)
   })
 })

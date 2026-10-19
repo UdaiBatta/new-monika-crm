@@ -26,12 +26,13 @@ interface Props<R> {
   onOpen?: (row: R) => void
   emptyTitle: string
   emptyHint: string
+  initialSearch?: string
 }
 
 /** Searchable, sortable, paged table with loading / empty / error / no-access states. Press "/" to search. */
-export function ListPage<R>({ title, subtitle, searchPlaceholder, columns, defaultSort, fetch, rowKey, onOpen, emptyTitle, emptyHint }: Props<R>) {
+export function ListPage<R>({ title, subtitle, searchPlaceholder, columns, defaultSort, fetch, rowKey, onOpen, emptyTitle, emptyHint, initialSearch = '' }: Props<R>) {
   const { client } = useAuth()
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch)
   const [sort, setSort] = useState<Sort>(defaultSort)
   const [page, setPage] = useState(1)
   const term = useDebounced(search)

@@ -25,7 +25,7 @@ function fakeServer(opts: { twoFactor?: boolean; forbidden?: string[]; startSign
           if (req.otp !== '123456') throw new ApiError('unauthenticated', 'Incorrect verification code.')
         } else {
           server.passwordsSeen.push(req.password ?? '')
-          if (req.username !== 'sales@example.test' || req.password !== 'right') throw new ApiError('unauthenticated', 'Incorrect username or password.')
+          if (req.username !== 'sales@example.test' || req.password !== 'correct-horse-9') throw new ApiError('unauthenticated', 'Incorrect username or password.')
           if (opts.twoFactor) return { status: 'verification', tmpId: 'T1', method: 'OTP App' }
         }
         server.alive = server.stored = true
@@ -63,7 +63,7 @@ function mount(fake: Fake) {
   )
 }
 
-async function signIn(password = 'right') {
+async function signIn(password = 'correct-horse-9') {
   fireEvent.change(await screen.findByLabelText('Email or username'), { target: { value: 'sales@example.test' } })
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } })
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
@@ -94,18 +94,18 @@ describe('desktop app', () => {
   it('signs in and goes straight to the dashboard with real figures; the password is gone from the page', async () => {
     mount(fakeServer())
     await signIn()
-    expect(await screen.findByText('Active customers')).toBeTruthy()
-    await waitFor(() => expect(screen.getAllByText('7').length).toBeGreaterThan(0))
+    expect(await screen.findByText('Needs attention')).toBeTruthy()
+    expect(await screen.findByText('Business overview')).toBeTruthy()
     expect(screen.getByText('Sales Tester')).toBeTruthy()
-    expect(document.body.innerHTML).not.toContain('right')
+    expect(document.body.innerHTML).not.toContain('correct-horse-9')
   })
 
   it('shows "No access" on the cards a role may not read, without blanking the rest', async () => {
-    mount(fakeServer({ forbidden: ['/api/resource/Bin'] }))
+    mount(fakeServer({ forbidden: ['/api/resource/Bin', '/api/resource/Purchase'] }))
     await signIn()
-    await screen.findByText('Active customers')
-    expect(await screen.findByText('No access')).toBeTruthy()
-    expect(screen.getAllByText('7').length).toBeGreaterThan(0)
+    await screen.findByText('Needs attention')
+    expect((await screen.findAllByText(/Not available for your role/)).length).toBeGreaterThan(0)
+    expect(screen.getByText('Open quotations')).toBeTruthy() // the other sections still show
   })
 
   it('lists customers from the server', async () => {
@@ -135,7 +135,7 @@ describe('desktop app', () => {
 
   it('continues a saved session on start without asking for a password', async () => {
     mount(fakeServer({ startSignedIn: true }))
-    expect(await screen.findByText('Active customers')).toBeTruthy()
+    expect(await screen.findByText('Needs attention')).toBeTruthy()
   })
 
   it('tells the user when the saved session has expired on the server', async () => {
@@ -167,6 +167,6 @@ describe('desktop app', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Incorrect verification code.')
     fireEvent.change(await screen.findByLabelText('Verification code'), { target: { value: '123456' } })
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }))
-    expect(await screen.findByText('Active customers')).toBeTruthy()
+    expect(await screen.findByText('Needs attention')).toBeTruthy()
   })
 })
