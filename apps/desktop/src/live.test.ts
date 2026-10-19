@@ -244,7 +244,7 @@ describe.skipIf(!BASE)('live sales workflow (as the Sales User)', () => {
     expect(amended.items).toHaveLength(2)
 
     await submitQuotation(c, amended.name)
-    const so = await makeSalesOrder(c, amended.name, '2026-12-31', 'TEST-PO-1')
+    const so = await makeSalesOrder(c, amended.name, '2026-12-31', `TEST-PO-${Date.now()}`) // ERPNext refuses a second order on the same customer PO
     const soDoc = await c.get<Record<string, unknown>>('Sales Order', so)
     expect((soDoc['items'] as Record<string, unknown>[])[0]!['prevdoc_docname']).toBe(amended.name)
     const links = await linkedRecords(c, 'Quotation', await c.get<Record<string, unknown>>('Quotation', amended.name))
