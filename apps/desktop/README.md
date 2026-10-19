@@ -4,7 +4,7 @@ Shared logic lives in `packages/` (`api-client`, `domain`, `design-tokens`); thi
 
 ## Run it (development)
 
-1. Start the backend only when needed: `scriptsdev-up.ps1` (stop with `scriptsdev-down.ps1`).
+1. Start the backend only when needed: `scripts\dev-up.ps1` (stop with `scripts\dev-down.ps1`).
 2. Once per backend: in WSL run `scripts/provision-dev-user.sh`. It gives the synthetic sales test user a random password and writes it to `backend/dev-user.env` (git-ignored; never commit it).
 3. `npm run desktop:dev` from the repository root. The first Rust build takes several minutes; use `CARGO_BUILD_JOBS=1` on a low-memory machine.
 
