@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { FrappeClient, PasswordSession, createFetchCredentials, type SecureStore } from '@monika/api-client'
-import { listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
+import { itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
 
 const BASE = process.env['MONIKA_LIVE_URL']
 const USER = process.env['MONIKA_DEV_USER'] ?? ''
@@ -178,5 +178,30 @@ describe.skipIf(!BASE || !process.env['MONIKA_OWNER_USER'])('live owner dashboar
     expect(d.payables).toMatchObject({ ok: false, error: { code: 'forbidden' } })
     expect(d.receivables).toMatchObject({ ok: false, error: { code: 'forbidden' } })
     expect(d.enquiries.ok || d.pipeline.ok || d.quotations.ok || d.orders.ok).toBe(true)
+  })
+})
+
+describe.skipIf(!BASE || !process.env['MONIKA_OWNER_USER'])('live record links (enquiry-to-payment chain)', () => {
+  it('a sales order shows the quotation it came from, its deliveries and its invoices; an item shows where its stock is', async () => {
+    const store = memory()
+    const { auth, transport } = createFetchCredentials({ fetch, store })
+    const session = new PasswordSession({ baseUrl: BASE!, auth, transport })
+    await session.signIn(process.env['MONIKA_OWNER_USER']!, process.env['MONIKA_OWNER_PASSWORD']!)
+    const client = new FrappeClient({ baseUrl: BASE!, transport, tokens: session })
+    const so = await client.get<Record<string, unknown>>('Sales Order', 'SAL-ORD-2026-00002')
+    const groups = await linkedRecords(client, 'Sales Order', so)
+    const names = (label: string) => { const g = groups.find((x) => x.label === label)!; return g.rows.ok ? g.rows.value.map((r) => r.name) : [] }
+    expect(names('From quotation').length).toBeGreaterThan(0)
+    expect(names('Deliveries').length).toBeGreaterThan(0)
+    expect(names('Invoices')).toContain('ACC-SINV-2026-00001')
+    // and back: the invoice points to the same order
+    const inv = await client.get<Record<string, unknown>>('Sales Invoice', 'ACC-SINV-2026-00001')
+    const back = await linkedRecords(client, 'Sales Invoice', inv)
+    const fromOrder = back.find((g) => g.label === 'For sales order')!
+    expect(fromOrder.rows.ok && fromOrder.rows.value.map((r) => r.name)).toContain('SAL-ORD-2026-00002')
+    const item = await itemActivity(client, 'SYN-VFD-7K5')
+    const bins = await client.list<{ projected_qty: number }>('Bin', { fields: ['projected_qty'], filters: [['item_code', '=', 'SYN-VFD-7K5']] })
+    expect(item.stock.ok && item.stock.value.reduce((s, w) => s + w.projected, 0)).toBe(bins.reduce((s, b) => s + b.projected_qty, 0))
+    expect(item.openOrders.ok && item.openOrders.value.length).toBeGreaterThan(0)
   })
 })

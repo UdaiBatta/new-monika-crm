@@ -1,4 +1,5 @@
 import { useSearchParams } from 'react-router-dom'
+import { recordPath, useWorkspace } from '../workspace'
 import type { FilterTuple, FrappeClient } from '@monika/api-client'
 import {
   listDeliveryNotes, listPurchaseOrders, listQuotations, listSalesInvoices, listSalesOrders, localDay,
@@ -19,7 +20,8 @@ const status = (s: string | null | undefined) => <Badge tone={TONES[s ?? ''] ?? 
 
 function useView() {
   const [sp] = useSearchParams()
-  return { view: sp.get('view') ?? '', q: sp.get('q') ?? '' }
+  const { openTab } = useWorkspace()
+  return { view: sp.get('view') ?? '', q: sp.get('q') ?? '', item: sp.get('item') ?? '', open: (doctype: string) => (r: { name: string }) => openTab(recordPath(doctype, r.name)) }
 }
 
 /** Adds the drill-down filter to whatever the list page asks for (search, sort, page). */
@@ -31,7 +33,7 @@ const OPEN_SO = ['To Deliver and Bill', 'To Deliver']
 const today = () => localDay(new Date())
 
 export function Quotations() {
-  const { view, q } = useView()
+  const { view, q, item, open } = useView()
   const filters: FilterTuple[] = view === 'open' ? [['docstatus', '=', 1], ['status', '=', 'Open']] : []
   const columns: Column<QuotationRow>[] = [
     { header: 'Quotation', sortField: 'name', render: (r) => <strong>{r.name}</strong> },
@@ -41,15 +43,16 @@ export function Quotations() {
     { header: 'Total (incl. GST)', sortField: 'grand_total', align: 'right', render: (r) => money(r.grand_total) },
     { header: 'Status', sortField: 'status', render: (r) => status(r.status) },
   ]
-  return <ListPage key={view + q} title="Quotations" subtitle={view === 'open' ? 'Open: submitted and waiting for the customer' : 'All quotations'} searchPlaceholder="Search quotation or customer" columns={columns} defaultSort={{ field: 'transaction_date', dir: 'desc' }} fetch={withFilters(listQuotations, filters)} rowKey={(r) => r.name} initialSearch={q} emptyTitle="No quotations" emptyHint="Quotations created from enquiries appear here." />
+  return <ListPage key={view + q} title="Quotations" subtitle={view === 'open' ? 'Open: submitted and waiting for the customer' : 'All quotations'} searchPlaceholder="Search quotation or customer" columns={columns} defaultSort={{ field: 'transaction_date', dir: 'desc' }} fetch={withFilters(listQuotations, filters)} rowKey={(r) => r.name} onOpen={open('Quotation')} initialSearch={q} emptyTitle="No quotations" emptyHint="Quotations created from enquiries appear here." />
 }
 
 export function SalesOrders() {
-  const { view, q } = useView()
+  const { view, q, item, open } = useView()
   const filters: FilterTuple[] =
     view === 'late' ? [['docstatus', '=', 1], ['status', 'in', OPEN_SO], ['per_delivered', '<', 100], ['delivery_date', '<', today()]]
     : view === 'open' ? [['docstatus', '=', 1], ['status', 'in', OPEN_SO]]
     : [['docstatus', '=', 1]]
+  if (item) filters.push(['Sales Order Item', 'item_code', '=', item])
   const columns: Column<SalesOrderListRow>[] = [
     { header: 'Order', sortField: 'name', render: (r) => <strong>{r.name}</strong> },
     { header: 'Customer', render: (r) => text(r.customer_name ?? r.customer) },
@@ -60,12 +63,12 @@ export function SalesOrders() {
     { header: 'Total (incl. GST)', sortField: 'grand_total', align: 'right', render: (r) => money(r.grand_total) },
     { header: 'Status', sortField: 'status', render: (r) => status(r.status) },
   ]
-  const sub = view === 'late' ? 'Past the promised delivery date and not fully delivered' : view === 'open' ? 'Confirmed and still to deliver' : 'All confirmed sales orders'
-  return <ListPage key={view + q} title="Sales orders" subtitle={sub} searchPlaceholder="Search order or customer" columns={columns} defaultSort={{ field: 'delivery_date', dir: 'asc' }} fetch={withFilters(listSalesOrders, filters)} rowKey={(r) => r.name} initialSearch={q} emptyTitle="No sales orders" emptyHint="Confirmed orders appear here." />
+  const sub = (view === 'late' ? 'Past the promised delivery date and not fully delivered' : view === 'open' ? 'Confirmed and still to deliver' : 'All confirmed sales orders') + (item ? ` · containing ${item}` : '')
+  return <ListPage key={view + q + item} title="Sales orders" subtitle={sub} searchPlaceholder="Search order or customer" columns={columns} defaultSort={{ field: 'delivery_date', dir: 'asc' }} fetch={withFilters(listSalesOrders, filters)} rowKey={(r) => r.name} onOpen={open('Sales Order')} initialSearch={q} emptyTitle="No sales orders" emptyHint="Confirmed orders appear here." />
 }
 
 export function SalesInvoices() {
-  const { view, q } = useView()
+  const { view, q, item, open } = useView()
   const filters: FilterTuple[] =
     view === 'overdue' ? [['docstatus', '=', 1], ['outstanding_amount', '>', 0], ['due_date', '<', today()]]
     : view === 'outstanding' ? [['docstatus', '=', 1], ['outstanding_amount', '>', 0]]
@@ -80,11 +83,11 @@ export function SalesInvoices() {
     { header: 'Status', sortField: 'status', render: (r) => status(r.status) },
   ]
   const sub = view === 'overdue' ? 'Unpaid and past the due date' : view === 'outstanding' ? 'Unpaid invoices' : 'All submitted invoices'
-  return <ListPage key={view + q} title="Sales invoices" subtitle={sub} searchPlaceholder="Search invoice or customer" columns={columns} defaultSort={{ field: 'due_date', dir: 'asc' }} fetch={withFilters(listSalesInvoices, filters)} rowKey={(r) => r.name} initialSearch={q} emptyTitle="No invoices" emptyHint="Submitted invoices appear here." />
+  return <ListPage key={view + q} title="Sales invoices" subtitle={sub} searchPlaceholder="Search invoice or customer" columns={columns} defaultSort={{ field: 'due_date', dir: 'asc' }} fetch={withFilters(listSalesInvoices, filters)} rowKey={(r) => r.name} onOpen={open('Sales Invoice')} initialSearch={q} emptyTitle="No invoices" emptyHint="Submitted invoices appear here." />
 }
 
 export function PurchaseOrders() {
-  const { view, q } = useView()
+  const { view, q, item, open } = useView()
   const filters: FilterTuple[] = view === 'open' ? [['docstatus', '=', 1], ['status', 'in', ['To Receive and Bill', 'To Receive', 'To Bill']]] : [['docstatus', '=', 1]]
   const columns: Column<PurchaseOrderListRow>[] = [
     { header: 'Purchase order', sortField: 'name', render: (r) => <strong>{r.name}</strong> },
@@ -95,11 +98,11 @@ export function PurchaseOrders() {
     { header: 'Total (incl. GST)', sortField: 'grand_total', align: 'right', render: (r) => money(r.grand_total) },
     { header: 'Status', sortField: 'status', render: (r) => status(r.status) },
   ]
-  return <ListPage key={view + q} title="Purchase orders" subtitle={view === 'open' ? 'Still to receive or bill' : 'All confirmed purchase orders'} searchPlaceholder="Search order or supplier" columns={columns} defaultSort={{ field: 'schedule_date', dir: 'asc' }} fetch={withFilters(listPurchaseOrders, filters)} rowKey={(r) => r.name} initialSearch={q} emptyTitle="No purchase orders" emptyHint="Orders placed with suppliers appear here." />
+  return <ListPage key={view + q} title="Purchase orders" subtitle={view === 'open' ? 'Still to receive or bill' : 'All confirmed purchase orders'} searchPlaceholder="Search order or supplier" columns={columns} defaultSort={{ field: 'schedule_date', dir: 'asc' }} fetch={withFilters(listPurchaseOrders, filters)} rowKey={(r) => r.name} onOpen={open('Purchase Order')} initialSearch={q} emptyTitle="No purchase orders" emptyHint="Orders placed with suppliers appear here." />
 }
 
 export function DeliveryNotes() {
-  const { view, q } = useView()
+  const { view, q, item, open } = useView()
   const filters: FilterTuple[] = view === 'draft' ? [['docstatus', '=', 0]] : [['docstatus', '<', 2]]
   const columns: Column<DeliveryNoteRow>[] = [
     { header: 'Delivery note', sortField: 'name', render: (r) => <strong>{r.name}</strong> },
@@ -108,5 +111,5 @@ export function DeliveryNotes() {
     { header: 'Value', sortField: 'grand_total', align: 'right', render: (r) => money(r.grand_total) },
     { header: 'Status', sortField: 'status', render: (r) => status(r.status) },
   ]
-  return <ListPage key={view + q} title="Deliveries" subtitle={view === 'draft' ? 'Drafts: prepared but not dispatched' : 'Delivery notes'} searchPlaceholder="Search delivery note or customer" columns={columns} defaultSort={{ field: 'modified', dir: 'desc' }} fetch={withFilters(listDeliveryNotes, filters)} rowKey={(r) => r.name} initialSearch={q} emptyTitle="No delivery notes" emptyHint="Dispatches to customers appear here." />
+  return <ListPage key={view + q} title="Deliveries" subtitle={view === 'draft' ? 'Drafts: prepared but not dispatched' : 'Delivery notes'} searchPlaceholder="Search delivery note or customer" columns={columns} defaultSort={{ field: 'modified', dir: 'desc' }} fetch={withFilters(listDeliveryNotes, filters)} rowKey={(r) => r.name} onOpen={open('Delivery Note')} initialSearch={q} emptyTitle="No delivery notes" emptyHint="Dispatches to customers appear here." />
 }

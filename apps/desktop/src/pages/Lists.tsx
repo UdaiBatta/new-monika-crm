@@ -1,4 +1,5 @@
-import { useNavigate } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
+import { recordPath, useWorkspace } from '../workspace'
 import {
   listCustomers, listDeals, listItems, listLeads, stockForItems,
   type CustomerRow, type DealRow, type ItemRow, type LeadRow, type Page, type StockLevel,
@@ -9,7 +10,7 @@ import { date, dash, money, percent, qty, text } from '../format'
 import { Badge } from '../ui'
 
 export function Customers() {
-  const nav = useNavigate()
+  const { openTab } = useWorkspace()
   const columns: Column<CustomerRow>[] = [
     { header: 'Customer', sortField: 'customer_name', render: (r) => <strong>{r.customer_name}</strong> },
     { header: 'Group', sortField: 'customer_group', render: (r) => text(r.customer_group) },
@@ -27,7 +28,7 @@ export function Customers() {
       defaultSort={{ field: 'modified', dir: 'desc' }}
       fetch={listCustomers}
       rowKey={(r) => r.name}
-      onOpen={(r) => nav(`/customers/${encodeURIComponent(r.name)}`)}
+      onOpen={(r) => openTab(`/customers/${encodeURIComponent(r.name)}`)}
       emptyTitle="No customers yet"
       emptyHint="Customers appear here once they are created or an opportunity is won."
     />
@@ -35,6 +36,7 @@ export function Customers() {
 }
 
 export function Enquiries() {
+  const { openTab } = useWorkspace()
   const columns: Column<LeadRow>[] = [
     { header: 'Contact', sortField: 'lead_name', render: (r) => <strong>{text(r.lead_name)}</strong> },
     { header: 'Organisation', sortField: 'organization', render: (r) => text(r.organization) },
@@ -53,6 +55,7 @@ export function Enquiries() {
       defaultSort={{ field: 'modified', dir: 'desc' }}
       fetch={listLeads}
       rowKey={(r) => r.name}
+      onOpen={(r) => openTab(recordPath('CRM Lead', r.name))}
       emptyTitle="No enquiries yet"
       emptyHint="New enquiries from calls, email and marketplaces will appear here."
     />
@@ -60,6 +63,7 @@ export function Enquiries() {
 }
 
 export function Opportunities() {
+  const { openTab } = useWorkspace()
   const columns: Column<DealRow>[] = [
     { header: 'Organisation', sortField: 'organization', render: (r) => <strong>{text(r.organization)}</strong> },
     { header: 'Contact', render: (r) => text(r.lead_name) },
@@ -78,6 +82,7 @@ export function Opportunities() {
       defaultSort={{ field: 'modified', dir: 'desc' }}
       fetch={listDeals}
       rowKey={(r) => r.name}
+      onOpen={(r) => openTab(recordPath('CRM Deal', r.name))}
       emptyTitle="No opportunities yet"
       emptyHint="Convert an enquiry to start tracking a deal."
     />
@@ -100,6 +105,8 @@ export async function listProducts(...args: Parameters<typeof listItems>): Promi
 }
 
 export function Products() {
+  const { openTab } = useWorkspace()
+  const [sp] = useSearchParams()
   const columns: Column<ProductRow>[] = [
     { header: 'Code', sortField: 'item_code', render: (r) => <strong>{r.item_code}</strong> },
     { header: 'Name', sortField: 'item_name', render: (r) => text(r.item_name) },
@@ -119,6 +126,8 @@ export function Products() {
       defaultSort={{ field: 'item_code', dir: 'asc' }}
       fetch={listProducts}
       rowKey={(r) => r.name}
+      initialSearch={sp.get('q') ?? ''}
+      onOpen={(r) => openTab(recordPath('Item', r.item_code))}
       emptyTitle="No products yet"
       emptyHint="Items created in the item master will appear here."
     />

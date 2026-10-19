@@ -66,3 +66,44 @@ export const deliveryNoteSpec: ListSpec<DeliveryNoteRow> = {
   defaultSort: { field: 'modified', dir: 'desc' },
 }
 export const listDeliveryNotes = (c: FrappeClient, q: ListQuery, signal?: AbortSignal): Promise<Page<DeliveryNoteRow>> => listPage(c, deliveryNoteSpec, q, signal)
+
+// ---- more lists used by the workspace modules
+const flag = z.union([z.number(), z.boolean()]).nullable().optional()
+
+function spec<T>(doctype: string, schema: z.ZodType<T>, fields: string[], searchFields: string[], sortable: string[], defaultSort: { field: string; dir: 'asc' | 'desc' }): ListSpec<T> {
+  return { doctype, schema, fields, searchFields, sortable, defaultSort }
+}
+
+export const supplierRowSchema = z.object({ name: z.string(), supplier_name: text, supplier_group: text, country: text, disabled: flag, modified: z.string() })
+export type SupplierRow = z.infer<typeof supplierRowSchema>
+export const supplierSpec = spec('Supplier', supplierRowSchema, ['name', 'supplier_name', 'supplier_group', 'country', 'disabled', 'modified'], ['name', 'supplier_name'], ['supplier_name', 'supplier_group', 'modified'], { field: 'supplier_name', dir: 'asc' })
+
+export const purchaseReceiptRowSchema = z.object({ name: z.string(), supplier: text, supplier_name: text, posting_date: text, grand_total: num, status: text, docstatus: num, modified: z.string() })
+export type PurchaseReceiptRow = z.infer<typeof purchaseReceiptRowSchema>
+export const purchaseReceiptSpec = spec('Purchase Receipt', purchaseReceiptRowSchema, ['name', 'supplier', 'supplier_name', 'posting_date', 'grand_total', 'status', 'docstatus', 'modified'], ['name', 'supplier', 'supplier_name'], ['name', 'posting_date', 'grand_total', 'status', 'modified'], { field: 'posting_date', dir: 'desc' })
+
+export const purchaseInvoiceRowSchema = z.object({ name: z.string(), supplier: text, supplier_name: text, posting_date: text, due_date: text, grand_total: num, outstanding_amount: num, status: text, modified: z.string() })
+export type PurchaseInvoiceRow = z.infer<typeof purchaseInvoiceRowSchema>
+export const purchaseInvoiceSpec = spec('Purchase Invoice', purchaseInvoiceRowSchema, ['name', 'supplier', 'supplier_name', 'posting_date', 'due_date', 'grand_total', 'outstanding_amount', 'status', 'modified'], ['name', 'supplier', 'supplier_name'], ['name', 'posting_date', 'due_date', 'grand_total', 'outstanding_amount', 'status', 'modified'], { field: 'due_date', dir: 'asc' })
+
+export const paymentRowSchema = z.object({ name: z.string(), payment_type: text, party_type: text, party: text, party_name: text, posting_date: text, paid_amount: num, mode_of_payment: text, status: text, docstatus: num, modified: z.string() })
+export type PaymentRow = z.infer<typeof paymentRowSchema>
+export const paymentSpec = spec('Payment Entry', paymentRowSchema, ['name', 'payment_type', 'party_type', 'party', 'party_name', 'posting_date', 'paid_amount', 'mode_of_payment', 'status', 'docstatus', 'modified'], ['name', 'party', 'party_name'], ['name', 'posting_date', 'paid_amount', 'status', 'modified'], { field: 'posting_date', dir: 'desc' })
+
+export const serialRowSchema = z.object({ name: z.string(), item_code: text, item_name: text, warehouse: text, status: text, modified: z.string() })
+export type SerialRow = z.infer<typeof serialRowSchema>
+export const serialSpec = spec('Serial No', serialRowSchema, ['name', 'item_code', 'item_name', 'warehouse', 'status', 'modified'], ['name', 'item_code', 'item_name', 'warehouse'], ['name', 'item_code', 'status', 'modified'], { field: 'modified', dir: 'desc' })
+
+export const stockMoveRowSchema = z.object({ name: z.string(), posting_date: text, posting_time: text, item_code: text, warehouse: text, actual_qty: num, qty_after_transaction: num, voucher_type: text, voucher_no: text, modified: z.string() })
+export type StockMoveRow = z.infer<typeof stockMoveRowSchema>
+export const stockMoveSpec = spec('Stock Ledger Entry', stockMoveRowSchema, ['name', 'posting_date', 'posting_time', 'item_code', 'warehouse', 'actual_qty', 'qty_after_transaction', 'voucher_type', 'voucher_no', 'modified'], ['item_code', 'warehouse', 'voucher_no'], ['posting_date', 'item_code', 'warehouse', 'modified'], { field: 'posting_date', dir: 'desc' })
+
+export const todoRowSchema = z.object({ name: z.string(), description: text, status: text, date: text, priority: text, reference_type: text, reference_name: text, allocated_to: text, modified: z.string() })
+export type TodoRow = z.infer<typeof todoRowSchema>
+export const todoSpec = spec('ToDo', todoRowSchema, ['name', 'description', 'status', 'date', 'priority', 'reference_type', 'reference_name', 'allocated_to', 'modified'], ['description', 'reference_name'], ['date', 'priority', 'status', 'modified'], { field: 'date', dir: 'asc' })
+
+export const notificationRowSchema = z.object({ name: z.string(), subject: text, type: text, document_type: text, document_name: text, read: flag, creation: text, modified: z.string() })
+export type NotificationRow = z.infer<typeof notificationRowSchema>
+export const notificationSpec = spec('Notification Log', notificationRowSchema, ['name', 'subject', 'type', 'document_type', 'document_name', 'read', 'creation', 'modified'], ['subject', 'document_name'], ['creation', 'modified'], { field: 'creation', dir: 'desc' })
+
+export const listWith = <T>(s: ListSpec<T>) => (c: FrappeClient, q: ListQuery, signal?: AbortSignal): Promise<Page<T>> => listPage(c, s, q, signal)

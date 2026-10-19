@@ -164,3 +164,7 @@ table.mini th { color: var(--mk-color-text-muted); font-size: var(--mk-font-size
 .page-header > div:first-child { min-width: 320px; flex: 1 1 420px; }
 
 .dash-grid { align-items: start; }
+
+/* ---- inside the new workspace shell ---- */
+.workspace .page { max-width: 1600px; margin: 0 auto; padding: 20px 24px 32px; }
+.workspace .wide-page { max-width: 1700px; }

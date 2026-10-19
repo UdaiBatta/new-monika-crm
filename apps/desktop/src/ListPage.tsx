@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { FrappeClient } from '@monika/api-client'
 import type { ListQuery, Page, Sort } from '@monika/domain'
 import { useAuth } from './auth'
+import { useTabMemory } from './workspace'
 import { useAsync, useDebounced } from './hooks'
 import { Empty, ErrorPanel, Loading, PageHeader } from './ui'
 
@@ -32,13 +33,22 @@ interface Props<R> {
 /** Searchable, sortable, paged table with loading / empty / error / no-access states. Press "/" to search. */
 export function ListPage<R>({ title, subtitle, searchPlaceholder, columns, defaultSort, fetch, rowKey, onOpen, emptyTitle, emptyHint, initialSearch = '' }: Props<R>) {
   const { client } = useAuth()
-  const [search, setSearch] = useState(initialSearch)
-  const [sort, setSort] = useState<Sort>(defaultSort)
-  const [page, setPage] = useState(1)
+  const [search, setSearch] = useTabMemory(`${title}:search:${initialSearch}`, initialSearch)
+  const [sort, setSort] = useTabMemory<Sort>(`${title}:sort`, defaultSort)
+  const [page, setPage] = useTabMemory(`${title}:page`, 1)
   const term = useDebounced(search)
   const input = useRef<HTMLInputElement>(null)
 
-  useEffect(() => setPage(1), [term, sort])
+  // back to page 1 when the search or sort changes (not when a tab is re-shown with its remembered page)
+  const firstRun = useRef(true)
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false
+      return
+    }
+    setPage(1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [term, sort.field, sort.dir])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
@@ -55,7 +65,7 @@ export function ListPage<R>({ title, subtitle, searchPlaceholder, columns, defau
   const total = result.status === 'ok' ? result.data.total : undefined
   const pages = total === undefined ? 1 : Math.max(1, Math.ceil(total / PAGE_SIZE))
 
-  const toggle = (field: string) => setSort((s) => (s.field === field ? { field, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { field, dir: 'asc' }))
+  const toggle = (field: string) => setSort(sort.field === field ? { field, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { field, dir: 'asc' })
 
   return (
     <section className="page">

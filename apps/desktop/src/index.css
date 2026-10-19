@@ -1,0 +1,132 @@
+/*
+ * Layer order: Tailwind theme, the app's existing styles ("legacy", screens not yet moved to the new components),
+ * then Tailwind utilities, so new components can override old element styles while existing screens keep working.
+ * Tailwind's preflight reset is not imported: the legacy base styles already normalise the page.
+ */
+@layer theme, base, legacy, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+
+@import './styles.css' layer(legacy);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* Minimal reset for the new components (instead of Tailwind's full preflight, which would restyle older screens). */
+@layer base {
+  button { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; }
+  svg { flex-shrink: 0; }
+}
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * shadcn-style semantic colours. Light theme: dark sidebar and tab strip, light workspace (the approved design).
+ * Dark theme: everything dark. The existing --mk-* tokens are re-pointed in dark mode so older screens follow.
+ */
+:root {
+  --background: var(--mk-color-surface);
+  --foreground: var(--mk-color-text);
+  --muted: var(--mk-color-surface-muted);
+  --muted-foreground: var(--mk-color-text-muted);
+  --popover: #ffffff;
+  --popover-foreground: var(--mk-color-text);
+  --accent: var(--mk-color-surface-muted);
+  --accent-foreground: var(--mk-color-text);
+  --border: var(--mk-color-border);
+  --input: var(--mk-color-border);
+  --ring: var(--mk-color-brand);
+  --primary: var(--mk-color-brand);
+  --primary-foreground: #ffffff;
+  --destructive: var(--mk-color-danger);
+  --destructive-foreground: #ffffff;
+
+  --sidebar: #15171c;
+  --sidebar-foreground: #eceef2;
+  --sidebar-muted: #9aa1ad;
+  --sidebar-accent: #262a32;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #2b2f37;
+  --sidebar-primary: #4f8ef7;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-ring: #4f8ef7;
+}
+
+.dark {
+  --mk-color-bg: #0f1115;
+  --mk-color-surface: #171a20;
+  --mk-color-surface-muted: #1f232b;
+  --mk-color-border: #2b3039;
+  --mk-color-text: #e8eaee;
+  --mk-color-text-muted: #a3aab6;
+  --mk-color-text-subtle: #8a92a0;
+  --mk-color-brand: #5b9bff;
+  --mk-color-brand-hover: #7aadff;
+  --mk-color-brand-soft: #1b2a44;
+  --mk-color-success: #4ade80;
+  --mk-color-success-soft: #12301f;
+  --mk-color-warning: #fbbf24;
+  --mk-color-warning-soft: #33280d;
+  --mk-color-danger: #f87171;
+  --mk-color-danger-soft: #3a1616;
+  --mk-color-info: #60a5fa;
+  --mk-color-info-soft: #132640;
+  --popover: #1f232b;
+  --primary-foreground: #0b1220;
+  --sidebar: #0b0c0f;
+  --sidebar-accent: #1d2027;
+  --sidebar-border: #23262d;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: var(--mk-font-family);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --color-brand: var(--mk-color-brand);
+  --color-brand-soft: var(--mk-color-brand-soft);
+  --color-canvas: var(--mk-color-bg);
+  --color-surface: var(--mk-color-surface);
+  --color-surface-muted: var(--mk-color-surface-muted);
+  --color-line: var(--mk-color-border);
+  --color-fg: var(--mk-color-text);
+  --color-fg-muted: var(--mk-color-text-muted);
+  --color-fg-subtle: var(--mk-color-text-subtle);
+  --color-success: var(--mk-color-success);
+  --color-success-soft: var(--mk-color-success-soft);
+  --color-warning: var(--mk-color-warning);
+  --color-warning-soft: var(--mk-color-warning-soft);
+  --color-danger: var(--mk-color-danger);
+  --color-danger-soft: var(--mk-color-danger-soft);
+  --color-info: var(--mk-color-info);
+  --color-info-soft: var(--mk-color-info-soft);
+}
+
+@utility scrollbar-hide {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+}

@@ -127,7 +127,8 @@ describe('desktop app', () => {
     const fake = fakeServer()
     mount(fake)
     await signIn()
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'Account menu' }), { key: 'Enter' })
+    fireEvent.keyDown(await screen.findByRole('menuitem', { name: /Sign out/ }), { key: 'Enter' })
     expect(await screen.findByLabelText('Email or username')).toBeTruthy()
     expect(fake.server.alive).toBe(false)
     expect(fake.server.stored).toBe(false)
@@ -168,5 +169,35 @@ describe('desktop app', () => {
     fireEvent.change(await screen.findByLabelText('Verification code'), { target: { value: '123456' } })
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }))
     expect(await screen.findByText('Needs attention')).toBeTruthy()
+  })
+})
+
+describe('workspace tabs in the app', () => {
+  it('opens a record in its own tab and re-uses that tab when the record is opened again', async () => {
+    mount(fakeServer())
+    await signIn()
+    await screen.findByText('Needs attention')
+    fireEvent.click(await screen.findByRole('link', { name: /Customers/ }))
+    fireEvent.click(await screen.findByText('Alpha Industries'))
+    expect(await screen.findByRole('tab', { name: /Customer: CUST-1/ })).toBeTruthy()
+    expect(screen.getAllByRole('tab')).toHaveLength(2)
+    fireEvent.click(screen.getAllByRole('tab')[0]!) // back to the list tab
+    fireEvent.click(await screen.findByText('Alpha Industries'))
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Customer: CUST-1/ }).getAttribute('aria-selected')).toBe('true'))
+    expect(screen.getAllByRole('tab')).toHaveLength(2)
+  })
+
+  it('remembers tabs per user and forgets them on sign-out', async () => {
+    localStorage.clear()
+    mount(fakeServer())
+    await signIn()
+    await screen.findByText('Needs attention')
+    await waitFor(() => expect(Object.keys(localStorage).some((k) => k.startsWith('monika.workspace.'))).toBe(true), { timeout: 2000 })
+    const saved = Object.entries(localStorage).find(([k]) => k.startsWith('monika.workspace.'))![1]
+    expect(saved).not.toContain('correct-horse-9')
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'Account menu' }), { key: 'Enter' })
+    fireEvent.keyDown(await screen.findByRole('menuitem', { name: /Sign out/ }), { key: 'Enter' })
+    await screen.findByLabelText('Email or username')
+    expect(Object.keys(localStorage).some((k) => k.startsWith('monika.workspace.'))).toBe(false)
   })
 })
