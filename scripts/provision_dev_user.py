@@ -71,6 +71,32 @@ def ensure_gst_supplier(admin):
     print("Created the synthetic supplier", name)
 
 
+WORKING_GROUPS = {
+    "Sales": ["Sales User"],
+    "Sales management": ["Sales Manager", "Sales User"],
+    "Store": ["Stock User"],
+    "Store management": ["Stock Manager", "Stock User", "Item Manager"],
+    "Purchasing": ["Purchase User"],
+    "Purchasing management": ["Purchase Manager", "Purchase User", "Purchase Master Manager"],
+    "Accounts": ["Accounts User"],
+    "Accounts management": ["Accounts Manager", "Accounts User"],
+}
+WORKING_GROUPS["Owner"] = sorted({r for roles in WORKING_GROUPS.values() for r in roles} | {"System Manager"})
+
+
+def ensure_working_groups(admin):
+    """Default working groups (ERPNext Role Profiles). Created once; the owner edits them in the app afterwards."""
+    for name, roles in WORKING_GROUPS.items():
+        if call(admin, "GET", "/api/resource/Role%20Profile/" + urllib.parse.quote(name)) == 200:
+            continue
+        status = call(admin, "POST", "/api/resource/Role%20Profile", {"role_profile": name, "roles": [{"role": r} for r in roles]})
+        if status not in (200, 201):
+            sys.exit(f"Could not create the working group {name} (HTTP {status}).")
+    # the owner test account represents the business owner: full control, including people and access
+    if call(admin, "PUT", "/api/resource/User/owner.test@example.test", {"role_profiles": [{"role_profile": "Owner"}]}) != 200:
+        sys.exit("Could not put owner.test in the Owner working group.")
+
+
 def main():
     admin = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     if call(admin, "POST", "/api/method/login", {"usr": "Administrator", "pwd": os.environ["MONIKA_ADMIN_PASSWORD"]}) != 200:
@@ -102,6 +128,7 @@ def main():
             sys.exit(f"Could not set the password for {user}.")
         out += [f"MONIKA_{prefix}_USER={user}", f"MONIKA_{prefix}_PASSWORD={pw}"]
     ensure_gst_supplier(admin)
+    ensure_working_groups(admin)
     env_file.write_text("\n".join(out) + "\n", newline="\n")
     print("Wrote backend/dev-user.env (git-ignored).")
 

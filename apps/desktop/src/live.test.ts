@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { FrappeClient, PasswordSession, createFetchCredentials, type SecureStore } from '@monika/api-client'
-import { applyTaxTemplate, createRequirement, getPurchaseOrder, ledgerEntries, loadFinanceOverview, loadPurchasingOverview, paymentFor, purchaseInvoiceFrom, purchaseOrderFromRequirement, runReport, salesInvoiceFrom, savePurchaseOrder, saveSupplier, submitDoc, createStockDraft, openLines, serialHistory, serialsInStock, submitStockDocument, addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
+import { addPerson, generatePassword, listPeople, listWorkingGroups, setEnabled, setGroups, applyTaxTemplate, createRequirement, getPurchaseOrder, ledgerEntries, loadFinanceOverview, loadPurchasingOverview, paymentFor, purchaseInvoiceFrom, purchaseOrderFromRequirement, runReport, salesInvoiceFrom, savePurchaseOrder, saveSupplier, submitDoc, createStockDraft, openLines, serialHistory, serialsInStock, submitStockDocument, addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
 
 const BASE = process.env['MONIKA_LIVE_URL']
 const USER = process.env['MONIKA_DEV_USER'] ?? ''
@@ -471,4 +471,45 @@ describe.skipIf(!BASE || !process.env['MONIKA_PURCHASE_USER'] || !process.env['M
     expect(salesView.gst).toMatchObject({ ok: false, error: { code: 'forbidden' } }) // no ledger for the sales role
     await expect(runReport(sales, 'Trial Balance', { company: 'Monika Test Co' })).rejects.toMatchObject({ code: 'forbidden' })
   }, 180_000)
+})
+
+describe.skipIf(!BASE || !process.env['MONIKA_OWNER_USER'])('live people and access (owner)', () => {
+  async function signInAs(user: string, password: string) {
+    const store = memory()
+    const { auth, transport } = createFetchCredentials({ fetch, store })
+    const session = new PasswordSession({ baseUrl: BASE!, auth, transport })
+    await session.signIn(user, password)
+    return new FrappeClient({ baseUrl: BASE!, transport, tokens: session })
+  }
+
+  it('owner adds a synthetic employee to a working group; they see only that area; access changes and disabling apply at once; the owner cannot lock themselves out', async () => {
+    const ownerUser = process.env['MONIKA_OWNER_USER']!
+    const owner = await signInAs(ownerUser, process.env['MONIKA_OWNER_PASSWORD']!)
+    const groups = await listWorkingGroups(owner)
+    expect(groups.map((g) => g.name)).toEqual(expect.arrayContaining(['Store', 'Purchasing', 'Owner']))
+
+    const email = `employee.${Date.now().toString(36)}@example.test`
+    const password = generatePassword()
+    await addPerson(owner, { email, first_name: 'Synthetic', last_name: 'Employee', groups: ['Store'], password }, groups)
+    const person = (await listPeople(owner)).find((p) => p.email === email)!
+    expect([person.enabled, person.groups, person.roles]).toEqual([true, ['Store'], ['Stock User']])
+
+    const employee = await signInAs(email, password)
+    await expect(employee.list('Bin', { fields: ['name'], pageLength: 1 })).resolves.toBeTruthy() // store work
+    await expect(employee.list('Sales Invoice', { fields: ['name'], pageLength: 1 })).rejects.toMatchObject({ code: 'forbidden' })
+    await expect(listWorkingGroups(employee)).rejects.toMatchObject({ code: 'forbidden' }) // only administrators manage access
+    await expect(setEnabled(employee, email, ownerUser, false)).rejects.toMatchObject({ code: 'forbidden' })
+
+    await setGroups(owner, ownerUser, email, ['Purchasing'], groups) // moved: store roles removed, purchasing added
+    expect((await listPeople(owner)).find((p) => p.email === email)!.roles).toEqual(['Purchase User'])
+    await expect(employee.list('Purchase Order', { fields: ['name'], pageLength: 1 })).resolves.toBeTruthy()
+
+    await setEnabled(owner, ownerUser, email, false)
+    await expect(employee.list('Purchase Order', { fields: ['name'], pageLength: 1 })).rejects.toBeTruthy() // signed out at once
+    await expect(signInAs(email, password)).rejects.toMatchObject({ code: 'unauthenticated' })
+
+    await expect(setEnabled(owner, ownerUser, ownerUser, false)).rejects.toMatchObject({ code: 'validation' })
+    await expect(setGroups(owner, ownerUser, ownerUser, ['Store'], groups)).rejects.toMatchObject({ code: 'validation' })
+    expect((await listPeople(owner)).find((p) => p.email === ownerUser)!.enabled).toBe(true)
+  }, 120_000)
 })

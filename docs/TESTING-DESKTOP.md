@@ -51,8 +51,16 @@
 6. Finance → **Receivables report / Payables report / Trial balance**: ERPNext's own reports, read-only.
 7. As sales.test the finance pages show "not available for your role" where ERPNext refuses (ledger, reports).
 
+## People and access (owner.test only)
+1. Administration → **People and access**: everyone who can sign in, their working groups, last sign-in, status.
+2. **Add person** → name, work email, working groups (the roles they get are listed) → a strong first password is suggested → **Create account** → the password is shown once; hand it over in person. No email is sent.
+3. **Change access** on a row → pick other groups → Save. Roles are exactly the union of the groups; removed groups lose their roles. It applies from their next click.
+4. **Disable** signs the person out everywhere at once; **Enable** lets them back. **New password** sets and shows a new one once. You cannot disable yourself or remove your own full administration.
+5. **Working groups**: click a group to change its roles (applies to everyone in it), or **New group**. Default groups: Sales, Sales management, Store, Store management, Purchasing, Purchasing management, Accounts, Accounts management, Owner (plus ERPNext's own Inventory, Manufacturing, Purchase).
+6. Sign in as a person you created: the sidebar only shows what their groups may open; everything else is refused by ERPNext.
+
 ## Decisions waiting for you
-- **Who may create and edit suppliers?** ERPNext gives it to *Purchase Master Manager*; neither purchase.test nor owner.test has it, so "Save supplier" is refused for them (the synthetic GST supplier was created by the provisioning script as Administrator). Granting the role expands access, so it is your call.
+- **Who may create and edit suppliers?** It needs *Purchase Master Manager*. owner.test now has it (Owner group); give it to buyers by putting them in *Purchasing management* (People and access).
 - **Stock User address read** (below) – same kind of decision.
 - **Supplier invoice number uniqueness**: ERPNext's own check (Accounts Settings → "Check Supplier Invoice Number Uniqueness") is OFF. The app refuses duplicates itself, but only the server setting protects every path. Turning it on is an accounting setting for you/your accountant.
 - **Mode of payment accounts**: "Wire Transfer", "Cheque" etc. have no bank account set; payments then use the company's default bank account. Set accounts per mode in ERPNext if that is wrong.

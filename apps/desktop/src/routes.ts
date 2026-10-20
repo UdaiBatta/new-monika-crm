@@ -1,5 +1,5 @@
 import {
-  BarChart3, Bell, TrendingUp, Gauge, ClipboardPen, FileSpreadsheet, PieChart, Boxes, ClipboardList, CreditCard, FileText, HandCoins, Landmark, LayoutDashboard, ListChecks, MessageSquareText,
+  BarChart3, Bell, TrendingUp, Gauge, ClipboardPen, FileSpreadsheet, PieChart, UserCog, Boxes, ClipboardList, CreditCard, FileText, HandCoins, Landmark, LayoutDashboard, ListChecks, MessageSquareText,
   PackageCheck, Receipt, ScanBarcode, Settings, ShoppingCart, Target, Truck, Users, Warehouse, type LucideIcon,
 } from 'lucide-react'
 
@@ -80,7 +80,10 @@ export const NAV: NavSection[] = [
   },
   {
     label: 'Administration',
-    items: [{ path: '/settings', label: 'Settings', icon: Settings }],
+    items: [
+      { path: '/people', label: 'People and access', icon: UserCog, doctype: 'Role Profile' },
+      { path: '/settings', label: 'Settings', icon: Settings },
+    ],
   },
 ]
 

@@ -12,6 +12,7 @@ import { SalesOverview } from './pages/SalesOverview'
 import { InventoryOverview, StockWork } from './pages/Inventory'
 import { NewRequirement, PurchaseOrderWorkspace, PurchasingOverview, SupplierForm } from './pages/Purchasing'
 import { FinanceOverview, ReportPage } from './pages/Finance'
+import { PeopleAndAccess } from './pages/People'
 import { AppShell } from './shell/AppShell'
 import { WorkspaceProvider } from './workspace'
 import { Loading } from './ui'
@@ -58,6 +59,7 @@ function Workspace() {
       <Route path="/invoices" element={<SalesInvoices />} />
       <Route path="/payments" element={<Payments />} />
       <Route path="/payables" element={<Payables />} />
+      <Route path="/people" element={<PeopleAndAccess />} />
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/r/Quotation/:name" element={<QuotationWorkspace />} />
       <Route path="/r/:doctype/:name" element={<RecordRoute />} />

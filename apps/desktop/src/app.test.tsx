@@ -288,3 +288,42 @@ describe('finance and purchasing screens', () => {
     expect(await screen.findByRole('button', { name: /Submit/ })).toBeTruthy()
   })
 })
+
+describe('people and access', () => {
+  const extra: Extra = (method, path, body) => {
+    if (path.startsWith('/api/resource/Role Profile')) return json(200, { data: [{ name: 'Owner', role: 'System Manager' }, { name: 'Owner', role: 'Sales Manager' }, { name: 'Store', role: 'Stock User' }, { name: 'Purchasing', role: 'Purchase User' }] })
+    if (method === 'GET' && path.startsWith('/api/resource/User?')) {
+      if (path.includes('role_profiles.role_profile')) return json(200, { data: [{ name: 'sales@example.test', g: 'Owner' }] })
+      if (path.includes('roles.role')) return json(200, { data: [{ name: 'sales@example.test', r: 'System Manager' }, { name: 'store.person@example.test', r: 'Stock User' }] })
+      return json(200, { data: [{ name: 'sales@example.test', full_name: 'Sales Tester', enabled: 1, last_login: null }, { name: 'store.person@example.test', full_name: 'Store Person', enabled: 1, last_login: '2026-10-20 09:00:00' }] })
+    }
+    if (method === 'POST' && path === '/api/resource/User') return json(200, { data: { name: JSON.parse(body).email } })
+    if (method === 'PUT' && path.startsWith('/api/resource/User/')) return json(200, { data: {} })
+    return undefined
+  }
+
+  it('the owner adds a person to a working group: roles follow the group, the password is shown once, and they cannot disable themselves', async () => {
+    const fake = fakeServer({ extra })
+    mount(fake)
+    await signIn()
+    fireEvent.click(await screen.findByRole('link', { name: /People and access/ }))
+    expect(await screen.findByText('Store Person')).toBeTruthy()
+    const rows = screen.getAllByRole('row')
+    const mine = rows.find((r) => r.textContent?.includes('(you)'))!
+    expect(mine.textContent).not.toContain('Disable') // no way to lock yourself out
+    expect(rows.find((r) => r.textContent?.includes('Store Person'))!.textContent).toContain('Disable')
+
+    fireEvent.click(screen.getByRole('button', { name: /Add person/ }))
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'New' } })
+    fireEvent.change(screen.getByLabelText('Work email (their sign-in)'), { target: { value: 'new.person@example.test' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Store' })[0]!)
+    expect(screen.getByText(/They will get: Stock User/)).toBeTruthy()
+    const password = (screen.getByLabelText('First password') as HTMLInputElement).value
+    fireEvent.click(screen.getByRole('button', { name: /Create account/ }))
+    expect(await screen.findByText(password)).toBeTruthy() // shown once to hand over
+    const created = JSON.parse(fake.server.calls.find((c) => c.method === 'POST' && c.path === '/api/resource/User')!.body)
+    expect([created.role_profiles, created.roles, created.send_welcome_email, created.new_password]).toEqual([[{ role_profile: 'Store' }], [{ role: 'Stock User' }], 0, undefined])
+    expect(fake.server.calls.some((c) => c.method === 'PUT' && c.body.includes('new_password'))).toBe(true)
+    expect(JSON.stringify(localStorage)).not.toContain(password) // never kept by the app
+  })
+})
