@@ -1,4 +1,4 @@
-# How to test the Windows app (Sales and Inventory workspaces)
+# How to test the Windows app (Sales, Inventory, Purchasing and Finance)
 
 ## Start
 1. `scripts\dev-up.ps1` (backend), then `npm run desktop:dev` from `D:\new_monika_erp\platform`.
@@ -6,6 +6,9 @@
    - `owner.test@example.test` – manager roles for sales, stock, accounts and purchasing (sees everything below)
    - `sales.test@example.test` – Sales User
    - `stock.test@example.test` – Stock User (see the known gap below)
+   - `purchase.test@example.test` – Purchase User
+   - `finance.test@example.test` – Accounts User
+   (New users are added by `scripts/provision-dev-user.sh`; existing users keep their passwords, so open sessions are not ended.)
 3. To switch user: account menu at the bottom of the sidebar → Sign out.
 
 ## Shell (all users)
@@ -30,8 +33,35 @@
 4. Open a serial (Inventory → Serialized units → click one): **History of this unit** shows every receipt and delivery it went through.
 5. Products and stock → click an item: stock by warehouse (on hand, reserved, on order, projected) and the open orders needing it.
 
+## Purchasing (sign in as purchase.test; receiving as owner.test)
+1. Purchasing → **Purchasing overview**: open orders and value, awaiting receipt (overdue in red), incoming stock value (still to arrive, excl. GST), pending requirements, unpaid supplier invoices, shortages, recent receipts, drafts. Every tile opens the filtered list.
+2. **New requirement** (or "Raise requirement" on a shortage) → needed-by date, items, quantities → **Save draft requirement** → on the requirement: **Submit**.
+3. On the submitted requirement: pick a supplier → **Create draft purchase order** (ERPNext copies the lines and keeps the link). Nothing is ordered automatically.
+4. Purchase order editor (also *New purchase order*): supplier, dates, **GST template** (use "Input GST In-state - MTC" with *Synthetic GST Supplier Punjab*), items, qty, rate (empty = ERPNext's buying price) → **Save draft** (Ctrl+S not wired here) → totals and CGST/SGST come from ERPNext → **Submit**. A supplier without GSTIN cannot carry GST: ERPNext refuses with its own message.
+5. **Receive goods** → the same scan-first receiving screen as Inventory (serials mandatory). The Purchase User role may not be allowed to receive; sign in as owner.test for this step.
+6. Supplier record (Purchasing → Suppliers → click one): contacts and addresses (add new ones), all its orders, receipts, invoices and payments, **New purchase order**, **Edit supplier**.
+7. Cancel / Amend on a purchase order works like quotations (only while nothing was received or billed).
+
+## Finance (sign in as finance.test, or owner.test)
+1. Finance → **Finance overview**, choose the period: Invoiced, Collected, Receivable and Payable outstanding, Paid to suppliers, overdue invoices, GST per account (from the ledger), invoices by status, links to the reports. The note under the tiles explains each figure; none is profit, orders booked is not revenue.
+2. Sales invoice: on a submitted delivery note or sales order → **Create invoice** (ERPNext copies lines, prices and GST) → the draft opens → **Submit**.
+3. On the submitted invoice: **Record a payment received** → amount (part is fine), mode (Cash; for bank modes a reference/UTR is required) → **Create draft payment** → the payment opens → **Submit** → back on the invoice the outstanding amount and status (Partly Paid / Paid) are ERPNext's. Repeat for the balance.
+4. **Accounting entries** on every submitted invoice, payment, receipt and delivery: the ledger rows ERPNext posted (debit = credit).
+5. Supplier invoice: on a goods receipt (or purchase order) → **Supplier invoice** → supplier's invoice number and date → draft opens → **Submit** → **Record a payment to the supplier**. The same supplier invoice number twice is refused.
+6. Finance → **Receivables report / Payables report / Trial balance**: ERPNext's own reports, read-only.
+7. As sales.test the finance pages show "not available for your role" where ERPNext refuses (ledger, reports).
+
+## Decisions waiting for you
+- **Who may create and edit suppliers?** ERPNext gives it to *Purchase Master Manager*; neither purchase.test nor owner.test has it, so "Save supplier" is refused for them (the synthetic GST supplier was created by the provisioning script as Administrator). Granting the role expands access, so it is your call.
+- **Stock User address read** (below) – same kind of decision.
+- **Supplier invoice number uniqueness**: ERPNext's own check (Accounts Settings → "Check Supplier Invoice Number Uniqueness") is OFF. The app refuses duplicates itself, but only the server setting protects every path. Turning it on is an accounting setting for you/your accountant.
+- **Mode of payment accounts**: "Wire Transfer", "Cheque" etc. have no bank account set; payments then use the company's default bank account. Set accounts per mode in ERPNext if that is wrong.
+- **Purchase User and receiving**: whether buyers may also receive goods, or only the store.
+
 ## Known gaps (not bugs in the app)
 - **Stock User cannot create receipts/deliveries from orders**: ERPNext refuses because that role has no read access to the company address used by the mapping. Fixing it means granting the role Address read in ERPNext's Role Permission Manager – a permission decision for you. Use owner.test meanwhile.
-- Concurrent dispatch of the same units can still return a server error (ISSUE-001).
+- Concurrent dispatch of the same units (ISSUE-001): the app now shows a clear "someone else changed the same stock – nothing was saved, reload" message instead of a server error, and never retries on its own. The server-side fix (retry/idempotency) is not built: receiving and dispatch are **not production-ready**.
+- Sales and supplier invoices are created from orders/receipts/deliveries; their lines are not edited in the app (cancel and amend the source, or edit in ERPNext).
+- Not verified by clicking through in the Windows app by me: purchasing and finance screens are covered by automated UI tests and live tests only (see the report).
 - Bulk items (cable reels, packs) are counted by quantity only; their tracking policy is awaiting your decision.
 - Two-factor sign-in remains untested (ISSUE-002).

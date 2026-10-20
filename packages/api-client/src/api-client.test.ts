@@ -76,6 +76,7 @@ describe('error mapping', () => {
   })
   it('treats a PermissionError body as forbidden', () => {
     expect(errorFromResponse(500, { exc_type: 'PermissionError' }).code).toBe('forbidden')
+    expect(errorFromResponse(500, { exc_type: 'QueryDeadlockError' }).code).toBe('conflict')
   })
 })
 

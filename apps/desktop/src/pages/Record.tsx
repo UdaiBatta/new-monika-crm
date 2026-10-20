@@ -8,12 +8,11 @@ import { useAsync } from '@/hooks'
 import { RECORD_TYPES } from '@/routes'
 import { Badge, ErrorPanel, Loading, describeError } from '@/ui'
 import { RecordLink, recordPath } from '@/workspace'
-import { useState } from 'react'
-import { isApiError } from '@monika/api-client'
-import { submitSalesOrder } from '@monika/domain'
 import { Button } from '@/components/ui/button'
 import { Interactions } from './Interactions'
 import { SerialHistory } from './Inventory'
+import { LedgerPanel, LifecycleButtons, PaymentPanel, SalesInvoiceButton } from './Finance'
+import { RequirementOrderPanel, SupplierInvoiceButton, SupplierPanels } from './Purchasing'
 import { useWorkspace } from '@/workspace'
 
 type Doc = Record<string, unknown>
@@ -44,7 +43,7 @@ const LAYOUT: Record<string, { subtitle: string; fields: Field[]; items?: Field[
   },
   'Payment Entry': {
     subtitle: 'party',
-    fields: [['Type', 'payment_type'], ['Party', 'party'], ['Date', 'posting_date', 'date'], ['Amount', 'paid_amount', 'money'], ['Mode', 'mode_of_payment'], ['Reference', 'reference_no']],
+    fields: [['Type', 'payment_type'], ['Party', 'party'], ['Date', 'posting_date', 'date'], ['Amount', 'paid_amount', 'money'], ['Mode', 'mode_of_payment'], ['Reference', 'reference_no'], ['From account', 'paid_from'], ['To account', 'paid_to']],
   },
   'Purchase Order': {
     subtitle: 'supplier',
@@ -58,8 +57,13 @@ const LAYOUT: Record<string, { subtitle: string; fields: Field[]; items?: Field[
   },
   'Purchase Invoice': {
     subtitle: 'supplier',
-    fields: [['Supplier', 'supplier', { link: 'Supplier' }], ['Date', 'posting_date', 'date'], ['Due', 'due_date', 'date'], ['Grand total', 'grand_total', 'money'], ['Outstanding', 'outstanding_amount', 'money']],
-    items: [['Item', 'item_code', { link: 'Item' }], ['Qty', 'qty', 'qty'], ['Amount', 'amount', 'money']],
+    fields: [['Supplier', 'supplier', { link: 'Supplier' }], ['Supplier invoice no.', 'bill_no'], ['Supplier invoice date', 'bill_date', 'date'], ['Posting date', 'posting_date', 'date'], ['Due', 'due_date', 'date'], ['Net total (excl. GST)', 'net_total', 'money'], ['GST', 'total_taxes_and_charges', 'money'], ['Grand total', 'grand_total', 'money'], ['Outstanding', 'outstanding_amount', 'money']],
+    items: [['Item', 'item_code', { link: 'Item' }], ['Qty', 'qty', 'qty'], ['Rate', 'rate', 'money'], ['Amount', 'amount', 'money'], ['Purchase order', 'purchase_order'], ['Receipt', 'purchase_receipt']],
+  },
+  'Material Request': {
+    subtitle: 'material_request_type',
+    fields: [['Type', 'material_request_type'], ['Date', 'transaction_date', 'date'], ['Needed by', 'schedule_date', 'date'], ['Ordered', 'per_ordered', 'percent'], ['Requested by', 'owner']],
+    items: [['Item', 'item_code', { link: 'Item' }], ['Description', 'item_name'], ['Qty', 'qty', 'qty'], ['Ordered', 'ordered_qty', 'qty'], ['Warehouse', 'warehouse']],
   },
   Item: {
     subtitle: 'item_name',
@@ -79,6 +83,9 @@ const LAYOUT: Record<string, { subtitle: string; fields: Field[]; items?: Field[
     fields: [['Organisation', 'organization'], ['Contact', 'lead_name'], ['Status', 'status'], ['Expected value', 'deal_value', 'money'], ['Chance', 'probability', 'percent'], ['Expected close', 'expected_closure_date', 'date'], ['Owner', 'deal_owner']],
   },
 }
+
+const LIFECYCLE = ['Sales Order', 'Delivery Note', 'Sales Invoice', 'Purchase Receipt', 'Purchase Invoice', 'Payment Entry', 'Material Request']
+const LEDGER = ['Sales Invoice', 'Purchase Invoice', 'Payment Entry', 'Purchase Receipt', 'Delivery Note']
 
 function show(v: unknown, kind: Kind = 'text') {
   if (v === null || v === undefined || v === '') return '—'
@@ -154,8 +161,6 @@ export function RecordPage() {
   const name = decodeURIComponent(params['name'] ?? '')
   const { client, state } = useAuth()
   const user = state.status === 'signed-in' ? state.user.email : ''
-  const [actionError, setActionError] = useState<string>()
-  const [acting, setActing] = useState(false)
   const ws = useWorkspace()
   const layout = LAYOUT[doctype]
   const [doc, reload] = useAsync(async (s) => {
@@ -183,30 +188,13 @@ export function RecordPage() {
                 <h1 className="text-xl font-semibold text-foreground">{name}</h1>
                 {typeof d[layout.subtitle] === 'string' && d[layout.subtitle] !== name && <p className="text-[13px] text-muted-foreground">{String(d[layout.subtitle])}</p>}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 {status && <Badge tone={/cancel|lost|overdue/i.test(status) ? 'danger' : /draft|unpaid|to /i.test(status) ? 'warning' : 'info'}>{status}</Badge>}
                 {doctype === 'Purchase Order' && d['docstatus'] === 1 && Number(d['per_received']) < 100 && <Button onClick={() => ws.openTab(`/receive/${encodeURIComponent(name)}`)}>Receive goods</Button>}
                 {doctype === 'Sales Order' && d['docstatus'] === 1 && Number(d['per_delivered']) < 100 && <Button onClick={() => ws.openTab(`/dispatch/${encodeURIComponent(name)}`)}>Dispatch</Button>}
-                {doctype === 'Sales Order' && d['docstatus'] === 0 && (
-                  <Button
-                    disabled={acting}
-                    onClick={async () => {
-                      if (!window.confirm(`Submit sales order ${name}? This confirms the order in ERPNext (stock is then reserved under ERPNext's rules).`)) return
-                      setActing(true)
-                      setActionError(undefined)
-                      try {
-                        await submitSalesOrder(client, name)
-                        reload()
-                      } catch (e) {
-                        setActionError(isApiError(e) ? e.message : 'The order was not submitted.')
-                      } finally {
-                        setActing(false)
-                      }
-                    }}
-                  >
-                    Submit sales order
-                  </Button>
-                )}
+                {(doctype === 'Sales Order' || doctype === 'Delivery Note') && d['docstatus'] === 1 && Number(d['per_billed']) < 100 && <SalesInvoiceButton from={doctype} source={name} />}
+                {doctype === 'Purchase Receipt' && d['docstatus'] === 1 && Number(d['per_billed']) < 100 && <SupplierInvoiceButton from="Purchase Receipt" source={name} />}
+                {LIFECYCLE.includes(doctype) && <LifecycleButtons doctype={doctype} name={name} docstatus={Number(d['docstatus'])} onChanged={reload} />}
               </div>
             </header>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-border bg-background p-4 lg:grid-cols-4">
@@ -225,10 +213,13 @@ export function RecordPage() {
                 </table>
               </section>
             )}
-            {actionError && <p role="alert" className="m-0 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">{actionError}</p>}
+            {(doctype === 'Sales Invoice' || doctype === 'Purchase Invoice') && d['docstatus'] === 1 && Number(d['outstanding_amount']) > 0 && <PaymentPanel doctype={doctype} invoice={name} outstanding={Number(d['outstanding_amount'])} />}
+            {doctype === 'Material Request' && d['docstatus'] === 1 && d['material_request_type'] === 'Purchase' && Number(d['per_ordered']) < 100 && <RequirementOrderPanel requirement={name} />}
+            {doctype === 'Supplier' && <SupplierPanels supplier={name} />}
+            {LEDGER.includes(doctype) && d['docstatus'] === 1 && <LedgerPanel voucherType={doctype} voucherNo={name} />}
             {doctype === 'Item' && <ItemPanels code={name} />}
             {doctype === 'Serial No' && <SerialHistory serial={name} />}
-            {(doctype === 'CRM Lead' || doctype === 'CRM Deal' || doctype === 'Sales Order') && <Interactions doctype={doctype} name={name} user={user} />}
+            {(doctype === 'CRM Lead' || doctype === 'CRM Deal' || doctype === 'Sales Order' || doctype === 'Supplier') && <Interactions doctype={doctype} name={name} user={user} />}
             {doc.data.links.length > 0 && <div className="grid gap-4 xl:grid-cols-2">{doc.data.links.map((g) => <Group key={g.label} g={g} />)}</div>}
           </div>
         )

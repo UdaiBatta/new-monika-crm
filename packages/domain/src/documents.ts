@@ -107,3 +107,7 @@ export type NotificationRow = z.infer<typeof notificationRowSchema>
 export const notificationSpec = spec('Notification Log', notificationRowSchema, ['name', 'subject', 'type', 'document_type', 'document_name', 'read', 'creation', 'modified'], ['subject', 'document_name'], ['creation', 'modified'], { field: 'creation', dir: 'desc' })
 
 export const listWith = <T>(s: ListSpec<T>) => (c: FrappeClient, q: ListQuery, signal?: AbortSignal): Promise<Page<T>> => listPage(c, s, q, signal)
+
+export const materialRequestRowSchema = z.object({ name: z.string(), material_request_type: text, transaction_date: text, schedule_date: text, per_ordered: num, status: text, docstatus: num, modified: z.string() })
+export type MaterialRequestRow = z.infer<typeof materialRequestRowSchema>
+export const materialRequestSpec = spec('Material Request', materialRequestRowSchema, ['name', 'material_request_type', 'transaction_date', 'schedule_date', 'per_ordered', 'status', 'docstatus', 'modified'], ['name'], ['name', 'transaction_date', 'schedule_date', 'status', 'modified'], { field: 'schedule_date', dir: 'asc' })

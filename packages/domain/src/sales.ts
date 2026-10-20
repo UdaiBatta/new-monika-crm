@@ -1,5 +1,6 @@
 import { ApiError, type FilterTuple, type FrappeClient } from '@monika/api-client'
 import { metric, type Metric } from './dashboard'
+import { amendDoc, applyTaxTemplate, cancelDoc, saveDraft, submitDoc } from './transactions'
 
 /**
  * The sales workflow on ERPNext v16's own documents and rules (verified on 16.51.1 as a Sales User):
@@ -121,41 +122,17 @@ export async function saveQuotation(c: FrappeClient, d: QuotationDraft): Promise
     valid_till: d.valid_till || null,
     items: d.items.map(lineOut),
   }
-  let doc: Row = d.name
-    ? (await c.request<{ data: Row }>('PUT', `/api/resource/Quotation/${encodeURIComponent(d.name)}`, { body })).data
-    : (await c.request<{ data: Row }>('POST', '/api/resource/Quotation', { body })).data
-  // ERPNext chose the GST template for the place of supply but does not add its rows over the API: add them so
-  // that ERPNext itself calculates the tax amounts and totals.
-  const template = s(doc['taxes_and_charges'])
-  if (template && !(Array.isArray(doc['taxes']) && (doc['taxes'] as unknown[]).length)) {
-    const rows = await c.call<Row[]>('erpnext.controllers.accounts_controller.get_taxes_and_charges', { master_doctype: 'Sales Taxes and Charges Template', master_name: template }, 'POST')
-    if (Array.isArray(rows) && rows.length) doc = (await c.request<{ data: Row }>('PUT', `/api/resource/Quotation/${encodeURIComponent(s(doc['name']))}`, { body: { taxes: rows } })).data
-  }
-  return toDoc(doc)
+  const doc = await saveDraft(c, 'Quotation', d.name, body)
+  return toDoc(await applyTaxTemplate(c, 'Quotation', doc, 'Sales Taxes and Charges Template'))
 }
 
-async function submit(c: FrappeClient, doctype: string, name: string): Promise<Row> {
-  const doc = await c.get<Row>(doctype, name)
-  return c.call<Row>('frappe.client.submit', { doc }, 'POST')
-}
-
-export const submitQuotation = async (c: FrappeClient, name: string) => toDoc(await submit(c, 'Quotation', name))
+export const submitQuotation = async (c: FrappeClient, name: string) => toDoc(await submitDoc(c, 'Quotation', name))
 
 /** ERPNext's cancel-and-amend, in two explicit steps the user confirms separately. */
-export async function cancelQuotation(c: FrappeClient, name: string): Promise<void> {
-  await c.call('frappe.client.cancel', { doctype: 'Quotation', name }, 'POST')
-}
-
-const SYSTEM = ['name', 'docstatus', 'creation', 'modified', 'owner', 'modified_by', 'idx', 'status', 'amended_from', 'parent', 'parentfield', 'parenttype']
-const strip = (r: Row) => Object.fromEntries(Object.entries(r).filter(([k]) => !SYSTEM.includes(k)))
+export const cancelQuotation = (c: FrappeClient, name: string) => cancelDoc(c, 'Quotation', name)
 
 /** Creates the amendment (a new draft named after the cancelled one) and returns it. */
-export async function amendQuotation(c: FrappeClient, cancelledName: string): Promise<QuotationDoc> {
-  const old = await c.get<Row>('Quotation', cancelledName)
-  if (n(old['docstatus']) !== 2) throw new ApiError('validation', 'Only a cancelled quotation can be amended. Cancel it first.')
-  const copy = { ...strip(old), amended_from: cancelledName, items: ((old['items'] as Row[]) ?? []).map(strip), taxes: ((old['taxes'] as Row[]) ?? []).map(strip) }
-  return toDoc((await c.request<{ data: Row }>('POST', '/api/resource/Quotation', { body: copy })).data)
-}
+export const amendQuotation = async (c: FrappeClient, cancelledName: string) => toDoc(await amendDoc(c, 'Quotation', cancelledName))
 
 /** Creates a draft sales order from a submitted quotation using ERPNext's own mapping. */
 export async function makeSalesOrder(c: FrappeClient, quotation: string, deliveryDate: string, customerPo?: string): Promise<string> {
@@ -167,7 +144,7 @@ export async function makeSalesOrder(c: FrappeClient, quotation: string, deliver
   return s(saved.data['name'])
 }
 
-export const submitSalesOrder = async (c: FrappeClient, name: string) => s((await submit(c, 'Sales Order', name))['status'])
+export const submitSalesOrder = async (c: FrappeClient, name: string) => s((await submitDoc(c, 'Sales Order', name))['status'])
 
 // ------------------------------------------------------------------ products and availability
 
@@ -284,8 +261,8 @@ export interface PartyOption {
   label: string
 }
 
-export async function contactsAndAddresses(c: FrappeClient, customer: string, signal?: AbortSignal): Promise<{ contacts: PartyOption[]; addresses: PartyOption[] }> {
-  const linked: FilterTuple[] = [['Dynamic Link', 'link_doctype', '=', 'Customer'], ['Dynamic Link', 'link_name', '=', customer]]
+export async function contactsAndAddresses(c: FrappeClient, customer: string, signal?: AbortSignal, doctype: 'Customer' | 'Supplier' = 'Customer'): Promise<{ contacts: PartyOption[]; addresses: PartyOption[] }> {
+  const linked: FilterTuple[] = [['Dynamic Link', 'link_doctype', '=', doctype], ['Dynamic Link', 'link_name', '=', customer]]
   const [contacts, addresses] = await Promise.all([
     c.list<Row>('Contact', { fields: ['name', 'first_name', 'last_name', 'email_id'], filters: linked, pageLength: 50 }, signal).catch(() => [] as Row[]),
     c.list<Row>('Address', { fields: ['name', 'address_title', 'city', 'state'], filters: linked, pageLength: 50 }, signal).catch(() => [] as Row[]),

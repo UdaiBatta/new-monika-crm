@@ -1,7 +1,7 @@
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { HashRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { useAuth } from './auth'
 import { Customers, Enquiries, Opportunities, Products } from './pages/Lists'
-import { DeliveryNotes, PurchaseOrders, Quotations, SalesInvoices, SalesOrders } from './pages/Documents'
+import { DeliveryNotes, PurchaseOrders, Quotations, Requirements, SalesInvoices, SalesOrders } from './pages/Documents'
 import { GoodsReceipts, MyTasks, Notifications, Payables, Payments, SerialUnits, SettingsPage, StockMovements, Suppliers } from './pages/Modules'
 import { CustomerDetail } from './pages/CustomerDetail'
 import { Dashboard } from './pages/Dashboard'
@@ -10,9 +10,22 @@ import { RecordPage } from './pages/Record'
 import { QuotationWorkspace } from './pages/QuotationWorkspace'
 import { SalesOverview } from './pages/SalesOverview'
 import { InventoryOverview, StockWork } from './pages/Inventory'
+import { NewRequirement, PurchaseOrderWorkspace, PurchasingOverview, SupplierForm } from './pages/Purchasing'
+import { FinanceOverview, ReportPage } from './pages/Finance'
 import { AppShell } from './shell/AppShell'
 import { WorkspaceProvider } from './workspace'
 import { Loading } from './ui'
+
+/** Record tabs: documents with their own editor, everything else on the generic record page. */
+function RecordRoute() {
+  const p = useParams()
+  const doctype = decodeURIComponent(p['doctype'] ?? '')
+  const isNew = p['name'] === 'new'
+  if (doctype === 'Purchase Order') return <PurchaseOrderWorkspace />
+  if (doctype === 'Material Request' && isNew) return <NewRequirement />
+  if (doctype === 'Supplier' && isNew) return <SupplierForm />
+  return <RecordPage />
+}
 
 function Workspace() {
   return (
@@ -34,7 +47,12 @@ function Workspace() {
       <Route path="/products" element={<Products />} />
       <Route path="/serials" element={<SerialUnits />} />
       <Route path="/stock-moves" element={<StockMovements />} />
+      <Route path="/purchasing" element={<PurchasingOverview />} />
+      <Route path="/requirements" element={<Requirements />} />
       <Route path="/suppliers" element={<Suppliers />} />
+      <Route path="/suppliers/:name/edit" element={<SupplierForm />} />
+      <Route path="/finance" element={<FinanceOverview />} />
+      <Route path="/reports/:key" element={<ReportPage />} />
       <Route path="/purchase-orders" element={<PurchaseOrders />} />
       <Route path="/receipts" element={<GoodsReceipts />} />
       <Route path="/invoices" element={<SalesInvoices />} />
@@ -42,7 +60,7 @@ function Workspace() {
       <Route path="/payables" element={<Payables />} />
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/r/Quotation/:name" element={<QuotationWorkspace />} />
-      <Route path="/r/:doctype/:name" element={<RecordPage />} />
+      <Route path="/r/:doctype/:name" element={<RecordRoute />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

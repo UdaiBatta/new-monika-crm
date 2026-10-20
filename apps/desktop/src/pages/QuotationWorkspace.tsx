@@ -54,7 +54,7 @@ const toDraft = (f: Form, name?: string) => ({
   items: f.lines.map(({ item_code, qty: q, rate, discount_percentage, uom }) => ({ item_code, qty: q, rate, discount_percentage, uom })),
 })
 
-function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+export function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
     <label className={cn('flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground', className)}>
       {label}
@@ -63,9 +63,9 @@ function Field({ label, children, className }: { label: string; children: ReactN
   )
 }
 
-const input = 'h-9 w-full rounded-md border border-border bg-background px-2.5 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted disabled:text-muted-foreground'
+export const input = 'h-9 w-full rounded-md border border-border bg-background px-2.5 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:bg-muted disabled:text-muted-foreground'
 
-function Picker<T>({ placeholder, search, render, onPick, disabled, label }: { placeholder: string; search: (term: string, s: AbortSignal) => Promise<T[]>; render: (t: T) => ReactNode; onPick: (t: T) => void; disabled?: boolean; label: string }) {
+export function Picker<T>({ placeholder, search, render, onPick, disabled, label }: { placeholder: string; search: (term: string, s: AbortSignal) => Promise<T[]>; render: (t: T) => ReactNode; onPick: (t: T) => void; disabled?: boolean; label: string }) {
   const [text, setText] = useState('')
   const term = useDebounced(text.trim(), 200)
   const [hits, setHits] = useState<T[]>([])

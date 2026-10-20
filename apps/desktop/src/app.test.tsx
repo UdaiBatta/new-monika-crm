@@ -11,12 +11,14 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 interface Fake {
   platform: Platform
-  server: { alive: boolean; stored: boolean; passwordsSeen: string[] }
+  server: { alive: boolean; stored: boolean; passwordsSeen: string[]; calls: { method: string; path: string; body: string }[] }
 }
 
+type Extra = (method: string, path: string, body: string) => Response | undefined
+
 /** A tiny stand-in for the server and the Windows layer: one user, one session, optional two-factor step. */
-function fakeServer(opts: { twoFactor?: boolean; forbidden?: string[]; startSignedIn?: boolean } = {}): Fake {
-  const server = { alive: !!opts.startSignedIn, stored: !!opts.startSignedIn, passwordsSeen: [] as string[] }
+function fakeServer(opts: { twoFactor?: boolean; forbidden?: string[]; startSignedIn?: boolean; extra?: Extra } = {}): Fake {
+  const server = { alive: !!opts.startSignedIn, stored: !!opts.startSignedIn, passwordsSeen: [] as string[], calls: [] as { method: string; path: string; body: string }[] }
   const platform: Platform = {
     store: { get: async () => null, set: async () => undefined, delete: async () => undefined },
     credentials: {
@@ -37,13 +39,18 @@ function fakeServer(opts: { twoFactor?: boolean; forbidden?: string[]; startSign
         if (o.revoke) server.alive = false
       },
     },
-    transport: async (url) => {
+    transport: async (url, init) => {
       const path = decodeURIComponent(url.replace(BASE, ''))
+      const method = init?.method ?? 'GET'
+      const body = typeof init?.body === 'string' ? init.body : ''
+      server.calls.push({ method, path, body })
       // like real Frappe: an ended session is a guest, who is "not permitted" on resources and only told "not logged in" by get_logged_user
       if (!server.alive) return path.includes('get_logged_user') ? json(401, {}) : json(403, { exc_type: 'PermissionError' })
       if (path.includes('get_logged_user')) return json(200, { message: 'sales@example.test' })
       if (path.includes('/api/resource/User/')) return json(200, { data: { full_name: 'Sales Tester' } })
       if ((opts.forbidden ?? []).some((d) => path.includes(d))) return json(403, { exc_type: 'PermissionError' })
+      const extra = opts.extra?.(method, path, body)
+      if (extra) return extra
       if (path.includes('get_count')) return json(200, { message: 7 })
       if (path.includes('/api/resource/Customer')) {
         return json(200, { data: [{ name: 'CUST-1', customer_name: 'Alpha Industries', customer_group: 'Commercial', territory: 'Maharashtra', mobile_no: null, email_id: null, disabled: 0, modified: '2026-10-19 10:00:00' }] })
@@ -199,5 +206,85 @@ describe('workspace tabs in the app', () => {
     fireEvent.keyDown(await screen.findByRole('menuitem', { name: /Sign out/ }), { key: 'Enter' })
     await screen.findByLabelText('Email or username')
     expect(Object.keys(localStorage).some((k) => k.startsWith('monika.workspace.'))).toBe(false)
+  })
+})
+
+describe('finance and purchasing screens', () => {
+  const invoice = { name: 'SINV-9', doctype: 'Sales Invoice', docstatus: 1, status: 'Unpaid', customer: 'CUST-1', posting_date: '2026-10-01', due_date: '2026-10-10', net_total: 1000, total_taxes_and_charges: 180, grand_total: 1180, outstanding_amount: 1180, items: [] }
+  const extra: Extra = (method, path, body) => {
+    if (path.startsWith('/api/resource/Sales Invoice/SINV-9')) return json(200, { data: invoice })
+    if (path.includes('/api/resource/Mode of Payment')) return json(200, { data: [{ name: 'Cash', type: 'Cash' }, { name: 'Wire Transfer', type: 'Bank' }] })
+    if (path.includes('get_payment_entry')) return json(200, { message: { doctype: 'Payment Entry', payment_type: 'Receive', company: 'Monika Test Co', party_type: 'Customer', party: 'CUST-1', paid_amount: 1180, received_amount: 1180, references: [{ reference_doctype: 'Sales Invoice', reference_name: 'SINV-9', outstanding_amount: 1180, allocated_amount: 1180 }] } })
+    if (path.includes('get_bank_cash_account')) return json(200, { message: { account: 'Cash - MTC' } })
+    if (method === 'POST' && path === '/api/resource/Payment Entry') return json(200, { data: { name: 'PE-1', ...JSON.parse(body) } })
+    if (path.includes('/api/resource/GL Entry') && path.includes('voucher_no')) return json(200, { data: [{ account: 'Debtors - MTC', party: 'CUST-1', debit: 1180, credit: 0, posting_date: '2026-10-01' }, { account: 'Sales - MTC', party: '', debit: 0, credit: 1000, posting_date: '2026-10-01' }, { account: 'Output Tax IGST - MTC', party: '', debit: 0, credit: 180, posting_date: '2026-10-01' }] })
+    if (path.includes('/api/resource/Sales Invoice') && path.includes('due_date') && path.includes('outstanding_amount') && path.includes('customer')) return json(200, { data: [{ name: 'SINV-9', customer: 'CUST-1', due_date: '2026-10-10', outstanding_amount: 1180 }] })
+    return undefined
+  }
+
+  it('finance overview separates invoiced, collected and outstanding, says none of it is profit, and lists overdue invoices', async () => {
+    mount(fakeServer({ extra, forbidden: ['GL Entry'] }))
+    await signIn()
+    fireEvent.click(await screen.findByRole('link', { name: /Finance overview/ }))
+    expect((await screen.findAllByText('Collected')).length).toBeGreaterThan(0)
+    expect(screen.getByText('Receivable (outstanding)')).toBeTruthy()
+    expect(screen.getByText(/None of these figures is profit/)).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'SINV-9' })).toBeTruthy()
+    expect(screen.getAllByText(/not available for your role/).length).toBeGreaterThan(0) // the ledger-based GST card, for a role without ledger access
+  })
+
+  it('records a partial payment as a draft Payment Entry: refuses more than outstanding, never edits the invoice balance', async () => {
+    const fake = fakeServer({ extra })
+    mount(fake)
+    await signIn()
+    fireEvent.click(await screen.findByRole('link', { name: /Finance overview/ }))
+    fireEvent.click(await screen.findByRole('link', { name: 'SINV-9' }))
+    expect(await screen.findByText('Record a payment received')).toBeTruthy()
+    expect(await screen.findByText('Output Tax IGST - MTC')).toBeTruthy() // ledger entries of the invoice
+    const amount = screen.getByLabelText(/Amount \(outstanding/)
+    const create = screen.getByRole('button', { name: /Create draft payment/ })
+    fireEvent.change(screen.getByLabelText('Paid by'), { target: { value: 'Cash' } })
+    fireEvent.change(amount, { target: { value: '2000' } })
+    expect(screen.getByText('More than the outstanding amount.')).toBeTruthy()
+    expect((create as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(amount, { target: { value: '400' } })
+    fireEvent.click(create)
+    expect(await screen.findByRole('tab', { name: /Payment: PE-1/ })).toBeTruthy()
+    const posted = JSON.parse(fake.server.calls.find((c) => c.method === 'POST' && c.path === '/api/resource/Payment Entry')!.body)
+    expect([posted.paid_amount, posted.references[0].allocated_amount, posted.paid_to, posted.mode_of_payment]).toEqual([400, 400, 'Cash - MTC', 'Cash'])
+    expect(fake.server.calls.some((c) => c.method !== 'GET' && c.path.startsWith('/api/resource/Sales Invoice'))).toBe(false)
+  })
+
+  it('purchase order editor: needs a supplier, an item and a date before saving; ERPNext prices and totals it on save', async () => {
+    const po = { name: 'PUR-ORD-9', docstatus: 0, status: 'Draft', supplier: 'SUP-1', supplier_name: 'Synthetic Supplier', transaction_date: '2026-10-20', schedule_date: '2026-11-30', taxes_and_charges: '', items: [{ name: 'r1', item_code: 'SYN-1', item_name: 'Synthetic item', qty: 2, uom: 'Nos', rate: 50, amount: 100 }], taxes: [], net_total: 100, total_taxes_and_charges: 0, grand_total: 100, per_received: 0, per_billed: 0, gst_category: 'Unregistered', place_of_supply: '03-Punjab', modified: '2026-10-20 10:00:00' }
+    const fake = fakeServer({
+      extra: (method, path) => {
+        if (path.includes('/api/resource/Purchase Taxes and Charges Template')) return json(200, { data: [{ name: 'Input GST In-state - MTC', tax_category: 'In-State' }] })
+        if (path.includes('/api/resource/Supplier?')) return json(200, { data: [{ name: 'SUP-1', supplier_name: 'Synthetic Supplier', gstin: null }] })
+        if (path.includes('/api/resource/Item?')) return json(200, { data: [{ item_code: 'SYN-1', item_name: 'Synthetic item', stock_uom: 'Nos', has_serial_no: 0 }] })
+        if (method === 'POST' && path === '/api/resource/Purchase Order') return json(200, { data: po })
+        if (path.startsWith('/api/resource/Purchase Order/PUR-ORD-9')) return json(200, { data: po })
+        return undefined
+      },
+    })
+    mount(fake)
+    await signIn()
+    fireEvent.click(await screen.findByRole('link', { name: /Purchasing overview/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /New purchase order/ }))
+    const save = await screen.findByRole('button', { name: /Save draft/ })
+    fireEvent.change(screen.getByLabelText('Find supplier'), { target: { value: 'Synth' } })
+    fireEvent.mouseDown(await screen.findByRole('option', { name: /Synthetic Supplier/ }))
+    fireEvent.change(screen.getByLabelText('Add item'), { target: { value: 'SYN' } })
+    fireEvent.mouseDown(await screen.findByRole('option', { name: /SYN-1/ }))
+    expect(screen.getByText(/Choose the expected delivery date/)).toBeTruthy()
+    expect((save as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Expected delivery'), { target: { value: '2026-11-30' } })
+    fireEvent.change(screen.getByLabelText('Quantity for SYN-1'), { target: { value: '2' } })
+    fireEvent.click(save)
+    expect(await screen.findByText(/Draft saved/)).toBeTruthy()
+    const body = JSON.parse(fake.server.calls.find((c) => c.method === 'POST' && c.path === '/api/resource/Purchase Order')!.body)
+    expect(body).toMatchObject({ supplier: 'SUP-1', schedule_date: '2026-11-30', items: [{ item_code: 'SYN-1', qty: 2 }] })
+    expect(body.items[0].rate).toBeUndefined() // no rate typed: ERPNext's buying price
+    expect(await screen.findByRole('button', { name: /Submit/ })).toBeTruthy()
   })
 })

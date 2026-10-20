@@ -28,6 +28,9 @@ Eight simultaneous requests against the same record, on the Frappe development s
    - Same idempotency key twice returns one movement.
 4. **Test on the production-style server** (gunicorn workers), not only the development server.
 
+## Client-side gate (2026-10-20)
+The shared API client maps `QueryDeadlockError` / `TimestampMismatchError` to a `conflict` error with the message "Someone else changed the same stock at the same moment. Nothing was saved – reload and try again." It never replays the request. This makes the failure understandable; it does **not** fix the lost-but-valid requests or add idempotency. Status stays OPEN.
+
 ## Where the fix will live
 The custom Frappe app `monika_erp` (to be created): thin whitelisted methods around receive/reserve/dispatch, with idempotency table and bounded retry. The desktop and mobile clients treat any non-2xx response on these calls as "not done" and show the controlled error.
 

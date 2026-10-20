@@ -7,7 +7,7 @@ import { metric, type Metric } from './dashboard'
  *   Sales Order → Delivery Note (Delivery Note Item.against_sales_order), Sales Invoice (Sales Invoice Item.sales_order)
  *   Delivery Note → Sales Invoice (Sales Invoice Item.delivery_note)
  *   Sales Invoice → Payment Entry (Payment Entry Reference.reference_name)
- *   Purchase Order → Purchase Receipt, Purchase Invoice (…Item.purchase_order)
+ *   Material Request → Purchase Order → Purchase Receipt → Purchase Invoice → Payment Entry; Supplier → all of them
  *   Item → stock per warehouse (Bin), open Sales Orders that include it, Serial Nos
  * Upstream links (e.g. the quotation a sales order came from) are read from the record's own item rows.
  * Each group is fetched separately and fails on its own (a role may see orders but not payments).
@@ -42,6 +42,7 @@ const DOC_FIELDS: Record<string, { party: string; date: string; amount: string |
   'Purchase Order': { party: 'supplier', date: 'transaction_date', amount: 'grand_total' },
   'Purchase Receipt': { party: 'supplier', date: 'posting_date', amount: 'grand_total' },
   'Purchase Invoice': { party: 'supplier', date: 'posting_date', amount: 'grand_total' },
+  'Material Request': { party: 'material_request_type', date: 'schedule_date', amount: null },
 }
 
 async function docsWhere(c: FrappeClient, doctype: string, filters: FilterTuple[], signal?: AbortSignal): Promise<LinkRow[]> {
@@ -89,17 +90,37 @@ export async function linkedRecords(c: FrappeClient, doctype: string, doc: Row, 
       ])
     case 'Payment Entry': {
       const refs = Array.isArray(doc['references']) ? (doc['references'] as Row[]) : []
-      return Promise.all([group('Paid against', 'Sales Invoice', 'from', () => byName('Sales Invoice', unique(refs.filter((r) => r['reference_doctype'] === 'Sales Invoice').map((r) => r['reference_name']))))])
+      const against = (dt: string) => unique(refs.filter((r) => r['reference_doctype'] === dt).map((r) => r['reference_name']))
+      return Promise.all(doc['party_type'] === 'Supplier'
+        ? [group('Paid against', 'Purchase Invoice', 'from', () => byName('Purchase Invoice', against('Purchase Invoice')))]
+        : [group('Paid against', 'Sales Invoice', 'from', () => byName('Sales Invoice', against('Sales Invoice')))])
     }
     case 'Purchase Order':
       return Promise.all([
+        group('From requirement', 'Material Request', 'from', () => byName('Material Request', unique(items.map((i) => i['material_request'])))),
         group('Goods receipts', 'Purchase Receipt', 'to', () => docsWhere(c, 'Purchase Receipt', [['Purchase Receipt Item', 'purchase_order', '=', name]], signal)),
         group('Supplier invoices', 'Purchase Invoice', 'to', () => docsWhere(c, 'Purchase Invoice', [['Purchase Invoice Item', 'purchase_order', '=', name]], signal)),
       ])
     case 'Purchase Receipt':
-      return Promise.all([group('For purchase order', 'Purchase Order', 'from', () => byName('Purchase Order', unique(items.map((i) => i['purchase_order']))))])
+      return Promise.all([
+        group('For purchase order', 'Purchase Order', 'from', () => byName('Purchase Order', unique(items.map((i) => i['purchase_order'])))),
+        group('Supplier invoices', 'Purchase Invoice', 'to', () => docsWhere(c, 'Purchase Invoice', [['Purchase Invoice Item', 'purchase_receipt', '=', name]], signal)),
+      ])
     case 'Purchase Invoice':
-      return Promise.all([group('For purchase order', 'Purchase Order', 'from', () => byName('Purchase Order', unique(items.map((i) => i['purchase_order']))))])
+      return Promise.all([
+        group('For purchase order', 'Purchase Order', 'from', () => byName('Purchase Order', unique(items.map((i) => i['purchase_order'])))),
+        group('For goods receipt', 'Purchase Receipt', 'from', () => byName('Purchase Receipt', unique(items.map((i) => i['purchase_receipt'])))),
+        group('Payments made', 'Payment Entry', 'to', () => docsWhere(c, 'Payment Entry', [['Payment Entry Reference', 'reference_name', '=', name]], signal)),
+      ])
+    case 'Material Request':
+      return Promise.all([group('Purchase orders', 'Purchase Order', 'to', () => docsWhere(c, 'Purchase Order', [['Purchase Order Item', 'material_request', '=', name]], signal))])
+    case 'Supplier':
+      return Promise.all([
+        group('Purchase orders', 'Purchase Order', 'to', () => docsWhere(c, 'Purchase Order', [['supplier', '=', name]], signal)),
+        group('Goods receipts', 'Purchase Receipt', 'to', () => docsWhere(c, 'Purchase Receipt', [['supplier', '=', name]], signal)),
+        group('Supplier invoices', 'Purchase Invoice', 'to', () => docsWhere(c, 'Purchase Invoice', [['supplier', '=', name]], signal)),
+        group('Payments made', 'Payment Entry', 'to', () => docsWhere(c, 'Payment Entry', [['party_type', '=', 'Supplier'], ['party', '=', name]], signal)),
+      ])
     default:
       return []
   }

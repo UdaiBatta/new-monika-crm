@@ -2,7 +2,7 @@ import { useSearchParams } from 'react-router-dom'
 import { recordPath, useWorkspace } from '../workspace'
 import type { FilterTuple, FrappeClient } from '@monika/api-client'
 import {
-  listDeliveryNotes, listPurchaseOrders, listQuotations, listSalesInvoices, listSalesOrders, localDay,
+  listDeliveryNotes, listPurchaseOrders, listWith, materialRequestSpec, type MaterialRequestRow, listQuotations, listSalesInvoices, listSalesOrders, localDay,
   type DeliveryNoteRow, type InvoiceListRow, type ListQuery, type Page, type PurchaseOrderListRow, type QuotationRow, type SalesOrderListRow,
 } from '@monika/domain'
 import { ListPage, type Column } from '../ListPage'
@@ -14,7 +14,7 @@ type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info'
 const TONES: Record<string, Tone> = {
   Paid: 'success', Ordered: 'success', Completed: 'success', Closed: 'success',
   Open: 'info', 'To Deliver and Bill': 'info', 'To Deliver': 'info', 'To Bill': 'info', 'To Receive and Bill': 'info', 'To Receive': 'info', Submitted: 'info',
-  Unpaid: 'warning', Draft: 'warning', 'Partially Ordered': 'warning', 'Partly Paid': 'warning', 'Partially Billed': 'warning',
+  Unpaid: 'warning', Pending: 'warning', Draft: 'warning', 'Partially Ordered': 'warning', 'Partly Paid': 'warning', 'Partially Billed': 'warning',
   Overdue: 'danger', Lost: 'danger', Cancelled: 'danger', Expired: 'danger', Return: 'neutral',
 }
 const status = (s: string | null | undefined) => <Badge tone={TONES[s ?? ''] ?? 'neutral'}>{text(s)}</Badge>
@@ -75,7 +75,8 @@ export function SalesInvoices() {
   const filters: FilterTuple[] =
     view === 'overdue' ? [['docstatus', '=', 1], ['outstanding_amount', '>', 0], ['due_date', '<', today()]]
     : view === 'outstanding' ? [['docstatus', '=', 1], ['outstanding_amount', '>', 0]]
-    : [['docstatus', '=', 1]]
+    : view === 'draft' ? [['docstatus', '=', 0]]
+    : [['docstatus', '<', 2]]
   const columns: Column<InvoiceListRow>[] = [
     { header: 'Invoice', sortField: 'name', render: (r) => <strong>{r.name}</strong> },
     { header: 'Customer', render: (r) => text(r.customer_name ?? r.customer) },
@@ -85,13 +86,17 @@ export function SalesInvoices() {
     { header: 'Outstanding', sortField: 'outstanding_amount', align: 'right', render: (r) => money(r.outstanding_amount) },
     { header: 'Status', sortField: 'status', render: (r) => status(r.status) },
   ]
-  const sub = view === 'overdue' ? 'Unpaid and past the due date' : view === 'outstanding' ? 'Unpaid invoices' : 'All submitted invoices'
+  const sub = view === 'overdue' ? 'Unpaid and past the due date' : view === 'outstanding' ? 'Unpaid invoices' : view === 'draft' ? 'Drafts: not yet submitted' : 'All invoices, drafts included (cancelled hidden)'
   return <ListPage key={view + q} title="Sales invoices" subtitle={sub} searchPlaceholder="Search invoice or customer" columns={columns} defaultSort={{ field: 'due_date', dir: 'asc' }} fetch={withFilters(listSalesInvoices, filters)} rowKey={(r) => r.name} onOpen={open('Sales Invoice')} initialSearch={q} emptyTitle="No invoices" emptyHint="Submitted invoices appear here." />
 }
 
 export function PurchaseOrders() {
   const { view, q, item, open } = useView()
-  const filters: FilterTuple[] = view === 'open' ? [['docstatus', '=', 1], ['status', 'in', ['To Receive and Bill', 'To Receive', 'To Bill']]] : [['docstatus', '=', 1]]
+  const filters: FilterTuple[] =
+    view === 'open' ? [['docstatus', '=', 1], ['status', 'in', ['To Receive and Bill', 'To Receive', 'To Bill']]]
+    : view === 'receive' ? [['docstatus', '=', 1], ['status', 'in', ['To Receive and Bill', 'To Receive']]]
+    : view === 'draft' ? [['docstatus', '=', 0]]
+    : [['docstatus', '<', 2]]
   const columns: Column<PurchaseOrderListRow>[] = [
     { header: 'Purchase order', sortField: 'name', render: (r) => <strong>{r.name}</strong> },
     { header: 'Supplier', render: (r) => text(r.supplier_name ?? r.supplier) },
@@ -101,7 +106,8 @@ export function PurchaseOrders() {
     { header: 'Total (incl. GST)', sortField: 'grand_total', align: 'right', render: (r) => money(r.grand_total) },
     { header: 'Status', sortField: 'status', render: (r) => status(r.status) },
   ]
-  return <ListPage key={view + q} title="Purchase orders" subtitle={view === 'open' ? 'Still to receive or bill' : 'All confirmed purchase orders'} searchPlaceholder="Search order or supplier" columns={columns} defaultSort={{ field: 'schedule_date', dir: 'asc' }} fetch={withFilters(listPurchaseOrders, filters)} rowKey={(r) => r.name} onOpen={open('Purchase Order')} initialSearch={q} emptyTitle="No purchase orders" emptyHint="Orders placed with suppliers appear here." />
+  const { openTab } = useWorkspace()
+  return <ListPage key={view + q} title="Purchase orders" subtitle={view === 'open' ? 'Still to receive or bill' : view === 'receive' ? 'Still to receive' : view === 'draft' ? 'Drafts' : 'All purchase orders (cancelled hidden)'} actions={<Button size="sm" onClick={() => openTab(recordPath('Purchase Order', 'new'))}>New purchase order</Button>} searchPlaceholder="Search order or supplier" columns={columns} defaultSort={{ field: 'schedule_date', dir: 'asc' }} fetch={withFilters(listPurchaseOrders, filters)} rowKey={(r) => r.name} onOpen={open('Purchase Order')} initialSearch={q} emptyTitle="No purchase orders" emptyHint="Orders placed with suppliers appear here." />
 }
 
 export function DeliveryNotes() {
@@ -115,4 +121,19 @@ export function DeliveryNotes() {
     { header: 'Status', sortField: 'status', render: (r) => status(r.status) },
   ]
   return <ListPage key={view + q} title="Deliveries" subtitle={view === 'draft' ? 'Drafts: prepared but not dispatched' : 'Delivery notes'} searchPlaceholder="Search delivery note or customer" columns={columns} defaultSort={{ field: 'modified', dir: 'desc' }} fetch={withFilters(listDeliveryNotes, filters)} rowKey={(r) => r.name} onOpen={open('Delivery Note')} initialSearch={q} emptyTitle="No delivery notes" emptyHint="Dispatches to customers appear here." />
+}
+
+export function Requirements() {
+  const { view, q, open } = useView()
+  const { openTab } = useWorkspace()
+  const filters: FilterTuple[] = view === 'open' ? [['docstatus', '=', 1], ['status', 'in', ['Pending', 'Partially Ordered']]] : [['docstatus', '<', 2]]
+  const columns: Column<MaterialRequestRow>[] = [
+    { header: 'Requirement', sortField: 'name', render: (r) => <strong>{r.name}</strong> },
+    { header: 'Type', render: (r) => text(r.material_request_type) },
+    { header: 'Date', sortField: 'transaction_date', render: (r) => date(r.transaction_date) },
+    { header: 'Needed by', sortField: 'schedule_date', render: (r) => date(r.schedule_date) },
+    { header: 'Ordered', align: 'right', render: (r) => `${Math.round(r.per_ordered ?? 0)}%` },
+    { header: 'Status', sortField: 'status', render: (r) => status(r.docstatus === 0 ? 'Draft' : r.status) },
+  ]
+  return <ListPage key={view + q} title="Requirements" subtitle="What must be bought (ERPNext Material Requests). Purchase orders are created from them explicitly." searchPlaceholder="Search requirement" columns={columns} defaultSort={{ field: 'schedule_date', dir: 'asc' }} fetch={withFilters(listWith(materialRequestSpec), filters)} rowKey={(r) => r.name} onOpen={open('Material Request')} initialSearch={q} emptyTitle="No requirements" emptyHint="Raise one from a shortage or with New requirement." actions={<Button size="sm" onClick={() => openTab('/r/Material%20Request/new')}>New requirement</Button>} />
 }

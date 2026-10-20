@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { FrappeClient, PasswordSession, createFetchCredentials, type SecureStore } from '@monika/api-client'
-import { createStockDraft, openLines, serialHistory, serialsInStock, submitStockDocument, addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
+import { applyTaxTemplate, createRequirement, getPurchaseOrder, ledgerEntries, loadFinanceOverview, loadPurchasingOverview, paymentFor, purchaseInvoiceFrom, purchaseOrderFromRequirement, runReport, salesInvoiceFrom, savePurchaseOrder, saveSupplier, submitDoc, createStockDraft, openLines, serialHistory, serialsInStock, submitStockDocument, addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
 
 const BASE = process.env['MONIKA_LIVE_URL']
 const USER = process.env['MONIKA_DEV_USER'] ?? ''
@@ -302,10 +302,173 @@ describe.skipIf(!BASE || !process.env['MONIKA_OWNER_USER'])('live receiving and 
     expect(history.map((h) => `${h.voucher_type}:${h.voucher_no}:${h.direction}`)).toEqual([`Purchase Receipt:${pr}:Inward`, `Delivery Note:${dn}:Outward`])
   }, 120_000)
 
+  it('stock accuracy: every balance equals its ledger, reserved equals open order lines, projected follows ERPNext’s formula, serialized stock equals active serials', async () => {
+    const c = await as('OWNER')
+    type Bin = Record<string, number | string> & { item_code: string; warehouse: string }
+    const bins = await c.list<Bin>('Bin', { fields: ['item_code', 'warehouse', 'actual_qty', 'reserved_qty', 'ordered_qty', 'indented_qty', 'planned_qty', 'reserved_qty_for_production', 'reserved_qty_for_sub_contract', 'reserved_qty_for_production_plan', 'projected_qty'], pageLength: 0 })
+    const ledger = await c.list<{ item_code: string; warehouse: string; q: number }>('Stock Ledger Entry', { fields: ['item_code', 'warehouse', { SUM: 'actual_qty', as: 'q' }], filters: [['is_cancelled', '=', 0]], groupBy: 'item_code, warehouse', pageLength: 0 })
+    const soLines = await c.list<{ item_code: string; warehouse: string; stock_qty: number; delivered_qty: number; conversion_factor: number }>('Sales Order', { fields: ['items.item_code as item_code', 'items.warehouse as warehouse', 'items.stock_qty as stock_qty', 'items.delivered_qty as delivered_qty', 'items.conversion_factor as conversion_factor'], filters: [['docstatus', '=', 1], ['status', 'not in', ['Closed', 'On Hold', 'Completed']]], pageLength: 0 })
+    const serials = await c.list<{ item_code: string; warehouse: string; n: number }>('Serial No', { fields: ['item_code', 'warehouse', { COUNT: 'name', as: 'n' }], filters: [['status', '=', 'Active']], groupBy: 'item_code, warehouse', pageLength: 0 })
+    const key = (r: { item_code: unknown; warehouse: unknown }) => `${r.item_code}|${r.warehouse}`
+    const led = new Map(ledger.map((r) => [key(r), Number(r.q)]))
+    const ser = new Map(serials.map((r) => [key(r), Number(r.n)]))
+    const res = new Map<string, number>()
+    for (const l of soLines) res.set(key(l), (res.get(key(l)) ?? 0) + Math.max(0, l.stock_qty - l.delivered_qty * l.conversion_factor))
+    const n = (b: Bin, f: string) => Number(b[f] ?? 0)
+    expect(bins.length).toBeGreaterThan(0)
+    for (const b of bins) {
+      const k = key(b)
+      expect(n(b, 'actual_qty'), `on hand ${k}`).toBeCloseTo(led.get(k) ?? 0, 3)
+      expect(n(b, 'reserved_qty'), `reserved ${k}`).toBeCloseTo(res.get(k) ?? 0, 3)
+      const projected = n(b, 'actual_qty') + n(b, 'ordered_qty') + n(b, 'indented_qty') + n(b, 'planned_qty') - n(b, 'reserved_qty') - n(b, 'reserved_qty_for_production') - n(b, 'reserved_qty_for_sub_contract') - n(b, 'reserved_qty_for_production_plan')
+      expect(n(b, 'projected_qty'), `projected ${k}`).toBeCloseTo(projected, 3)
+      if (ser.has(k)) expect(n(b, 'actual_qty'), `serials ${k}`).toBe(ser.get(k))
+    }
+  }, 60_000)
+
   it('records the current gap: the Stock User role cannot create a receipt from a purchase order (no access to the company address)', async () => {
     const c = await as('STOCK')
     const po = (await c.list<{ name: string }>('Purchase Order', { fields: ['name'], filters: [['docstatus', '=', 1], ['per_received', '<', 100]], pageLength: 1 }))[0]
     if (!po) return
     await expect(openLines(c, 'receive', po.name)).rejects.toMatchObject({ code: 'forbidden' })
   })
+})
+
+
+describe.skipIf(!BASE || !process.env['MONIKA_PURCHASE_USER'] || !process.env['MONIKA_FINANCE_USER'])('live purchasing and finance (M4/M5 acceptance)', () => {
+  async function as(who: 'OWNER' | 'PURCHASE' | 'FINANCE' | 'DEV') {
+    const store = memory()
+    const { auth, transport } = createFetchCredentials({ fetch, store })
+    const session = new PasswordSession({ baseUrl: BASE!, auth, transport })
+    await session.signIn(process.env[`MONIKA_${who}_USER`]!, process.env[`MONIKA_${who}_PASSWORD`]!)
+    return new FrappeClient({ baseUrl: BASE!, transport, tokens: session })
+  }
+  const SUPPLIER = 'Synthetic GST Supplier Punjab'
+  const n = (v: unknown) => Number(v ?? 0)
+  const binTotal = async (c: FrappeClient) => Number((await c.list<{ q: number }>('Bin', { fields: [{ SUM: 'actual_qty', as: 'q' }], filters: [['item_code', '=', 'SYN-PLC-40']], pageLength: 1 }))[0]?.q ?? 0)
+
+  async function gstSupplier(c: FrappeClient) {
+    const found = await c.list<{ name: string }>('Supplier', { fields: ['name'], filters: [['supplier_name', '=', SUPPLIER]], pageLength: 1 })
+    if (!found[0]) throw new Error(`Run scripts/provision-dev-user.sh first: it creates ${SUPPLIER}.`)
+    return found[0].name
+  }
+
+  it('requirement → supplier → purchase order with GST → submit → receipt with serials → stock → history → supplier invoice → payment → ledger', async () => {
+    const buyer = await as('PURCHASE')
+    const owner = await as('OWNER')
+    const tag = Date.now().toString(36).toUpperCase()
+    await expect(saveSupplier(buyer, { supplier_name: 'Never Created', gst_category: 'Unregistered' })).rejects.toMatchObject({ code: 'forbidden' }) // supplier masters: Purchase Master Manager
+    await expect(saveSupplier(owner, { supplier_name: 'Never Created', gst_category: 'Unregistered' })).rejects.toMatchObject({ code: 'forbidden' })
+    const supplier = await gstSupplier(owner) // the fixture from scripts/provision_dev_user.py
+
+    const mr = await createRequirement(buyer, { schedule_date: '2026-12-31', items: [{ item_code: 'SYN-PLC-40', qty: 2 }] })
+    await submitDoc(buyer, 'Material Request', mr)
+    const poName = await purchaseOrderFromRequirement(buyer, mr, supplier, '2026-12-31')
+    const po = await savePurchaseOrder(buyer, { name: poName, supplier, schedule_date: '2026-12-31', taxes_and_charges: 'Input GST In-state - MTC', items: [{ item_code: 'SYN-PLC-40', qty: 2, rate: 9000 }] })
+    expect(po.net_total).toBe(18000)
+    expect(po.taxes.map((t) => [t.rate, t.tax_amount])).toEqual([[9, 1620], [9, 1620]]) // CGST + SGST, computed by ERPNext
+    expect(po.grand_total).toBe(21240)
+    expect(po.items[0]!.material_request).toBe(mr)
+    await submitDoc(buyer, 'Purchase Order', poName)
+    expect((await buyer.get<Record<string, unknown>>('Material Request', mr))['status']).toBe('Ordered')
+    await expect(savePurchaseOrder(buyer, { name: poName, supplier, schedule_date: '2026-12-31', items: [{ item_code: 'SYN-PLC-40', qty: 3 }] })).rejects.toBeTruthy() // submitted = final
+
+    const before = await binTotal(owner)
+    let receiver = buyer
+    try {
+      await openLines(buyer, 'receive', poName)
+    } catch (e) {
+      expect(e).toMatchObject({ code: 'forbidden' }) // receiving is the store's job; the Purchase User role may not do it
+      receiver = owner
+    }
+    const pr = await createStockDraft(receiver, 'receive', poName, [{ idx: 0, qty: 2, serials: [`M4-${tag}-1`, `M4-${tag}-2`] }])
+    await submitStockDocument(receiver, 'Purchase Receipt', pr)
+    expect((await binTotal(owner)) - before).toBe(2)
+    expect(await openLines(owner, 'receive', poName)).toHaveLength(0) // nothing left: a second receipt cannot be made
+    const done = await getPurchaseOrder(buyer, poName)
+    expect([done.per_received, done.status]).toEqual([100, 'To Bill'])
+    expect((await serialHistory(owner, `M4-${tag}-1`)).map((h) => `${h.voucher_type}:${h.voucher_no}`)).toEqual([`Purchase Receipt:${pr}`])
+    const links = await linkedRecords(buyer, 'Purchase Order', await buyer.get('Purchase Order', poName))
+    expect(links.find((g) => g.doctype === 'Material Request')!.rows).toMatchObject({ ok: true, value: [{ name: mr }] })
+    expect(links.find((g) => g.doctype === 'Purchase Receipt')!.rows).toMatchObject({ ok: true, value: [{ name: pr }] })
+
+    const overview = await loadPurchasingOverview(buyer)
+    expect([overview.orders.ok, overview.awaiting.ok, overview.incoming.ok, overview.requirements.ok, overview.receipts.ok, overview.shortages.ok, overview.invoices.ok]).toEqual([true, true, true, true, true, true, true])
+    await expect(buyer.list('Sales Invoice', { fields: ['name'], pageLength: 1 })).rejects.toMatchObject({ code: 'forbidden' }) // no sales finance
+    await expect(buyer.list('GL Entry', { fields: ['name'], pageLength: 1 })).rejects.toMatchObject({ code: 'forbidden' }) // no ledger
+
+    // purchase side of finance: receipt → supplier invoice → duplicate refused → submit → supplier payment → zero → ledger
+    const fin = await as('FINANCE')
+    const bill = `SYN-BILL-${tag}`
+    const pi = await purchaseInvoiceFrom(fin, 'Purchase Receipt', pr, bill, '2026-10-20')
+    await expect(purchaseInvoiceFrom(fin, 'Purchase Receipt', pr, bill, '2026-10-20')).rejects.toMatchObject({ code: 'conflict' })
+    const piDoc = await submitDoc(fin, 'Purchase Invoice', pi)
+    expect([n(piDoc['grand_total']), n(piDoc['outstanding_amount'])]).toEqual([21240, 21240])
+    const pay = await paymentFor(fin, { doctype: 'Purchase Invoice', invoice: pi, amount: 21240, mode_of_payment: 'Wire Transfer', reference_no: `SYN-UTR-${tag}`, reference_date: '2026-10-20' })
+    await submitDoc(fin, 'Payment Entry', pay)
+    const paid = await fin.get<Record<string, unknown>>('Purchase Invoice', pi)
+    expect([n(paid['outstanding_amount']), paid['status']]).toEqual([0, 'Paid'])
+    const gl = await ledgerEntries(fin, 'Purchase Invoice', pi)
+    expect(gl.reduce((t, r) => t + r.debit - r.credit, 0)).toBeCloseTo(0, 2) // balanced
+    expect(gl.find((r) => r.account.startsWith('Creditors'))?.credit).toBe(21240)
+    expect(gl.filter((r) => r.account.startsWith('Input Tax')).reduce((t, r) => t + r.debit, 0)).toBe(3240)
+  }, 180_000)
+
+  it('sales order → delivery → invoice with GST → submit → partial payment → balance → zero → ledger → finance overview; sales user kept out of finance', async () => {
+    const owner = await as('OWNER')
+    const fin = await as('FINANCE')
+    const tag = Date.now().toString(36).toUpperCase()
+    // one synthetic unit to deliver
+    const supplier = (await owner.list<{ name: string }>('Supplier', { fields: ['name'], filters: [['supplier_name', 'like', 'Synthetic Supplier%']], pageLength: 1 }))[0]!.name
+    const po = await owner.request<{ data: Record<string, unknown> }>('POST', '/api/resource/Purchase Order', { body: { supplier, schedule_date: '2026-12-31', items: [{ item_code: 'SYN-PLC-40', qty: 1, rate: 9000, schedule_date: '2026-12-31' }] } })
+    await submitDoc(owner, 'Purchase Order', String(po.data['name']))
+    const pr = await createStockDraft(owner, 'receive', String(po.data['name']), [{ idx: 0, qty: 1, serials: [`M5-${tag}-1`] }])
+    await submitStockDocument(owner, 'Purchase Receipt', pr)
+
+    const so = await owner.request<{ data: Record<string, unknown> }>('POST', '/api/resource/Sales Order', { body: { customer: 'Test Customer A Pvt Ltd', delivery_date: '2026-12-31', items: [{ item_code: 'SYN-PLC-40', qty: 1, rate: 12000, delivery_date: '2026-12-31' }] } })
+    await applyTaxTemplate(owner, 'Sales Order', so.data, 'Sales Taxes and Charges Template')
+    const soName = String(so.data['name'])
+    await submitDoc(owner, 'Sales Order', soName)
+    const dn = await createStockDraft(owner, 'dispatch', soName, [{ idx: 0, qty: 1, serials: [`M5-${tag}-1`] }])
+    await submitStockDocument(owner, 'Delivery Note', dn)
+
+    const si = await salesInvoiceFrom(fin, 'Delivery Note', dn)
+    expect(((await fin.get<Record<string, unknown>>('Sales Invoice', si))['taxes'] as unknown[]).length).toBe(2) // in-state customer: CGST + SGST
+    const doc = await submitDoc(fin, 'Sales Invoice', si)
+    expect([n(doc['net_total']), n(doc['total_taxes_and_charges']), n(doc['grand_total'])]).toEqual([12000, 2160, 14160])
+    const total = 14160
+    await expect(salesInvoiceFrom(fin, 'Delivery Note', dn)).rejects.toBeTruthy() // already invoiced: no second invoice
+
+    await expect(paymentFor(fin, { doctype: 'Sales Invoice', invoice: si, amount: total + 1, mode_of_payment: 'Cash' })).rejects.toMatchObject({ code: 'validation' })
+    const p1 = await paymentFor(fin, { doctype: 'Sales Invoice', invoice: si, amount: 5000, mode_of_payment: 'Cash' })
+    expect(n((await fin.get<Record<string, unknown>>('Sales Invoice', si))['outstanding_amount'])).toBe(total) // a draft payment changes nothing
+    await submitDoc(fin, 'Payment Entry', p1)
+    const partly = await fin.get<Record<string, unknown>>('Sales Invoice', si)
+    expect([n(partly['outstanding_amount']), partly['status']]).toEqual([total - 5000, 'Partly Paid'])
+    const p2 = await paymentFor(fin, { doctype: 'Sales Invoice', invoice: si, amount: total - 5000, mode_of_payment: 'Wire Transfer', reference_no: `SYN-UTR-${tag}`, reference_date: '2026-10-20' })
+    await submitDoc(fin, 'Payment Entry', p2)
+    const settled = await fin.get<Record<string, unknown>>('Sales Invoice', si)
+    expect([n(settled['outstanding_amount']), settled['status']]).toEqual([0, 'Paid'])
+
+    const gl = await ledgerEntries(fin, 'Sales Invoice', si)
+    expect(gl.find((r) => r.account.startsWith('Debtors'))?.debit).toBe(total)
+    expect(gl.filter((r) => r.account.startsWith('Output Tax')).map((r) => r.credit)).toEqual([1080, 1080])
+    expect(gl.reduce((t, r) => t + r.debit - r.credit, 0)).toBeCloseTo(0, 2)
+    const links = await linkedRecords(fin, 'Sales Invoice', await fin.get('Sales Invoice', si))
+    expect(links.find((g) => g.doctype === 'Payment Entry')!.rows).toMatchObject({ ok: true, value: expect.arrayContaining([expect.objectContaining({ name: p1 }), expect.objectContaining({ name: p2 })]) })
+
+    const today = new Date().toISOString().slice(0, 10)
+    const fy = { from: '2026-04-01', to: '2027-03-31', label: 'FY' }
+    const ov = await loadFinanceOverview(fin, fy, today)
+    expect([ov.invoiced.ok, ov.collected.ok, ov.receivable.ok, ov.payable.ok, ov.gst.ok, ov.status.ok, ov.attention.ok]).toEqual([true, true, true, true, true, true, true])
+    const raw = (await fin.list<{ v: number }>('Sales Invoice', { fields: [{ SUM: 'outstanding_amount', as: 'v' }], filters: [['docstatus', '=', 1], ['outstanding_amount', '>', 0]], pageLength: 1 }))[0]?.v ?? 0
+    expect(ov.receivable.ok && ov.receivable.value.outstanding).toBe(raw)
+    const report = await runReport(fin, 'Accounts Receivable Summary', { company: 'Monika Test Co', report_date: today, ageing_based_on: 'Due Date', range: '30, 60, 90, 120' })
+    expect(report.columns.map((c) => c.field)).toContain('outstanding')
+
+    const sales = await as('DEV')
+    const salesView = await loadFinanceOverview(sales, fy, today)
+    expect(salesView.gst).toMatchObject({ ok: false, error: { code: 'forbidden' } }) // no ledger for the sales role
+    await expect(runReport(sales, 'Trial Balance', { company: 'Monika Test Co' })).rejects.toMatchObject({ code: 'forbidden' })
+  }, 180_000)
 })

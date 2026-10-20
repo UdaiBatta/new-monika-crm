@@ -3,6 +3,7 @@ import {
   listWith, notificationSpec, paymentSpec, purchaseInvoiceSpec, purchaseReceiptSpec, serialSpec, stockMoveSpec, supplierSpec, todoSpec,
   type NotificationRow, type PaymentRow, type PurchaseInvoiceRow, type PurchaseReceiptRow, type SerialRow, type StockMoveRow, type SupplierRow, type TodoRow,
 } from '@monika/domain'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/auth'
 import { ListPage, type Column } from '@/ListPage'
 import { date, money, qty, text } from '@/format'
@@ -37,6 +38,8 @@ export function GoodsReceipts() {
 
 export function Payables() {
   const { openTab } = useWorkspace()
+  const view = useSearchParams()[0].get('view') ?? ''
+  const filters: FilterTuple[] = view === 'outstanding' ? [['docstatus', '=', 1], ['outstanding_amount', '>', 0]] : view === 'draft' ? [['docstatus', '=', 0]] : [['docstatus', '<', 2]]
   const columns: Column<PurchaseInvoiceRow>[] = [
     { header: 'Supplier invoice', sortField: 'name', render: (r) => <strong>{r.name}</strong> },
     { header: 'Supplier', render: (r) => text(r.supplier_name ?? r.supplier) },
@@ -46,7 +49,7 @@ export function Payables() {
     { header: 'Outstanding', sortField: 'outstanding_amount', align: 'right', render: (r) => money(r.outstanding_amount) },
     { header: 'Status', sortField: 'status', render: (r) => <Badge>{text(r.status)}</Badge> },
   ]
-  return <ListPage title="Payables" subtitle="Submitted supplier invoices" searchPlaceholder="Search invoice or supplier" columns={columns} defaultSort={purchaseInvoiceSpec.defaultSort} fetch={withFilters(listWith(purchaseInvoiceSpec), [['docstatus', '=', 1]])} rowKey={(r) => r.name} onOpen={(r) => openTab(recordPath('Purchase Invoice', r.name))} emptyTitle="No supplier invoices" emptyHint="Supplier invoices appear here once submitted." />
+  return <ListPage key={view} title="Supplier invoices" subtitle={view === 'outstanding' ? 'Unpaid supplier invoices' : view === 'draft' ? 'Drafts' : 'All supplier invoices (cancelled hidden)'} searchPlaceholder="Search invoice or supplier" columns={columns} defaultSort={purchaseInvoiceSpec.defaultSort} fetch={withFilters(listWith(purchaseInvoiceSpec), filters)} rowKey={(r) => r.name} onOpen={(r) => openTab(recordPath('Purchase Invoice', r.name))} emptyTitle="No supplier invoices" emptyHint="Supplier invoices appear here once submitted." />
 }
 
 export function Payments() {

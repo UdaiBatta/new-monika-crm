@@ -1,5 +1,5 @@
 import {
-  BarChart3, Bell, TrendingUp, Gauge, Boxes, ClipboardList, CreditCard, FileText, HandCoins, Landmark, LayoutDashboard, ListChecks, MessageSquareText,
+  BarChart3, Bell, TrendingUp, Gauge, ClipboardPen, FileSpreadsheet, PieChart, Boxes, ClipboardList, CreditCard, FileText, HandCoins, Landmark, LayoutDashboard, ListChecks, MessageSquareText,
   PackageCheck, Receipt, ScanBarcode, Settings, ShoppingCart, Target, Truck, Users, Warehouse, type LucideIcon,
 } from 'lucide-react'
 
@@ -58,6 +58,8 @@ export const NAV: NavSection[] = [
   {
     label: 'Purchasing',
     items: [
+      { path: '/purchasing', label: 'Purchasing overview', icon: Gauge, doctype: 'Purchase Order' },
+      { path: '/requirements', label: 'Requirements', icon: ClipboardPen, doctype: 'Material Request' },
       { path: '/suppliers', label: 'Suppliers', icon: Landmark, doctype: 'Supplier' },
       { path: '/purchase-orders', label: 'Purchase orders', icon: ShoppingCart, doctype: 'Purchase Order' },
       { path: '/receipts', label: 'Goods receipts', icon: PackageCheck, doctype: 'Purchase Receipt' },
@@ -66,10 +68,14 @@ export const NAV: NavSection[] = [
   {
     label: 'Finance',
     items: [
+      { path: '/finance', label: 'Finance overview', icon: PieChart, doctype: 'Sales Invoice' },
       { path: '/invoices', label: 'Sales invoices', icon: Receipt, doctype: 'Sales Invoice' },
       { path: '/payments', label: 'Payments', icon: CreditCard, doctype: 'Payment Entry' },
       { path: '/invoices?view=outstanding', label: 'Receivables', icon: HandCoins, doctype: 'Sales Invoice' },
-      { path: '/payables', label: 'Payables', icon: BarChart3, doctype: 'Purchase Invoice' },
+      { path: '/payables', label: 'Supplier invoices', icon: BarChart3, doctype: 'Purchase Invoice' },
+      { path: '/reports/receivables', label: 'Receivables report', icon: HandCoins, doctype: 'GL Entry' },
+      { path: '/reports/payables', label: 'Payables report', icon: FileSpreadsheet, doctype: 'GL Entry' },
+      { path: '/reports/trial-balance', label: 'Trial balance', icon: FileSpreadsheet, doctype: 'GL Entry' },
     ],
   },
   {
@@ -90,6 +96,7 @@ export const RECORD_TYPES: Record<string, { label: string; icon: LucideIcon; lis
   'Purchase Order': { label: 'Purchase order', icon: ShoppingCart, list: '/purchase-orders' },
   'Purchase Receipt': { label: 'Goods receipt', icon: PackageCheck, list: '/receipts' },
   'Purchase Invoice': { label: 'Supplier invoice', icon: BarChart3, list: '/payables' },
+  'Material Request': { label: 'Requirement', icon: ClipboardPen, list: '/requirements' },
   Item: { label: 'Product', icon: Boxes, list: '/products' },
   'Serial No': { label: 'Serial', icon: ScanBarcode, list: '/serials' },
   Supplier: { label: 'Supplier', icon: Landmark, list: '/suppliers' },
@@ -136,6 +143,11 @@ export function describe(path: string): Place {
     const receive = work[1] === 'receive'
     return { title: `${receive ? 'Receive' : 'Dispatch'}: ${name}`, icon: receive ? PackageCheck : Truck, section: 'Inventory', crumbs: [{ label: 'Inventory' }, { label: 'Inventory overview', path: '/inventory' }, { label: `${receive ? 'Receive against' : 'Dispatch against'} ${name}` }] }
   }
+  const supplierEdit = /^\/suppliers\/(.+)\/edit$/.exec(pathname)
+  if (supplierEdit) {
+    const name = decode(supplierEdit[1]!)
+    return { title: `Edit supplier: ${name}`, icon: Landmark, section: 'Purchasing', crumbs: [{ label: 'Purchasing' }, { label: 'Suppliers', path: '/suppliers' }, { label: name }] }
+  }
   const customer = /^\/customers\/(.+)$/.exec(pathname)
   if (customer) {
     const name = decode(customer[1]!)
@@ -156,6 +168,7 @@ export function moduleOf(path: string): string {
   const record = /^\/r\/([^/]+)\//.exec(pathname)
   if (record) return RECORD_TYPES[decode(record[1]!)]?.list ?? '/'
   if (pathname.startsWith('/customers')) return '/customers'
+  if (pathname.startsWith('/suppliers/')) return '/suppliers'
   if (pathname.startsWith('/receive/') || pathname.startsWith('/dispatch/')) return '/inventory'
   return pathname
 }

@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 import { Badge, ErrorPanel, describeError } from '@/ui'
 import { RecordLink, recordPath, useWorkspace } from '@/workspace'
 
-function Card({ title, note, to, children, className }: { title: string; note?: string; to?: string; children: ReactNode; className?: string }) {
+export function Card({ title, note, to, children, className }: { title: string; note?: string; to?: string; children: ReactNode; className?: string }) {
   return (
     <section className={cn('flex min-w-0 flex-col rounded-xl border border-border bg-background p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]', className)}>
       <header className="mb-3 flex items-start justify-between gap-3">
@@ -29,11 +29,11 @@ function Card({ title, note, to, children, className }: { title: string; note?: 
   )
 }
 
-function Show<T>({ m, children }: { m: Metric<T>; children: (v: T) => ReactNode }) {
+export function Show<T>({ m, children }: { m: Metric<T>; children: (v: T) => ReactNode }) {
   if (m.ok) return <>{children(m.value)}</>
   return <p className="m-0 text-[13px] text-muted-foreground">{describeError(m.error).title}{m.error.code === 'forbidden' ? ': not available for your role.' : '.'}</p>
 }
-const Empty = ({ children }: { children: ReactNode }) => <p className="m-0 rounded-lg bg-muted px-3 py-4 text-center text-[13px] text-muted-foreground">{children}</p>
+export const Empty = ({ children }: { children: ReactNode }) => <p className="m-0 rounded-lg bg-muted px-3 py-4 text-center text-[13px] text-muted-foreground">{children}</p>
 
 export function InventoryOverview() {
   const { client } = useAuth()
