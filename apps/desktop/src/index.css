@@ -13,6 +13,8 @@
 @layer base {
   button { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; }
   svg { flex-shrink: 0; }
+  /* the window itself never scrolls (only page areas do); clip, unlike hidden, cannot be scrolled by focus or scrollIntoView */
+  html, body { overflow: clip; }
 }
 
 @custom-variant dark (&:where(.dark, .dark *));

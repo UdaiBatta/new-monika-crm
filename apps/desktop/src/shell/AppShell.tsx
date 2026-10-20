@@ -73,7 +73,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
   const open = (item: NavItem, newTab: boolean) => (newTab ? ws.openTab(item.path) : ws.navigate(item.path))
 
   return (
-    <motion.aside initial={false} animate={{ width: collapsed ? 64 : 240 }} transition={spring} className="flex shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground" aria-label="Main navigation">
+    <motion.aside initial={false} animate={{ width: collapsed ? 64 : 240 }} transition={spring} className="flex shrink-0 flex-col overflow-clip bg-sidebar text-sidebar-foreground" aria-label="Main navigation">
       <div className={cn('flex h-[52px] shrink-0 items-center border-b border-sidebar-border px-3', collapsed ? 'justify-center' : 'justify-between')}>
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sm font-bold text-white">M</div>
@@ -362,12 +362,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="flex h-screen w-full overflow-hidden bg-sidebar">
+      <div className="flex h-screen w-full overflow-clip bg-sidebar">
         <Sidebar collapsed={collapsed} onToggle={toggle} />
-        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-clip">
           <TabStrip />
-          <main className="flex-1 overflow-hidden bg-sidebar pr-3 pb-3">
-            <div className={cn('flex h-full flex-col overflow-hidden rounded-b-2xl rounded-tr-2xl bg-background', !first && 'rounded-tl-2xl')}>
+          <main className="flex-1 overflow-clip bg-sidebar pr-3 pb-3">
+            <div className={cn('flex h-full flex-col overflow-clip rounded-b-2xl rounded-tr-2xl bg-background', !first && 'rounded-tl-2xl')}>
               <TopBar onSearch={() => setSearching(true)} />
               <div ref={scroller} className="workspace min-h-0 flex-1 overflow-auto" key={ws.state.activeId}>
                 <PageErrorBoundary>{children}</PageErrorBoundary>
