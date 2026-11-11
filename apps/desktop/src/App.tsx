@@ -13,6 +13,7 @@ import { InventoryOverview, StockWork } from './pages/Inventory'
 import { NewRequirement, PurchaseOrderWorkspace, PurchasingOverview, SupplierForm } from './pages/Purchasing'
 import { FinanceOverview, ReportPage } from './pages/Finance'
 import { PeopleAndAccess } from './pages/People'
+import { NewEnquiry, PossibleDuplicates } from './pages/Enquiries'
 import { AppShell } from './shell/AppShell'
 import { WorkspaceProvider } from './workspace'
 import { Loading } from './ui'
@@ -25,6 +26,7 @@ function RecordRoute() {
   if (doctype === 'Purchase Order') return <PurchaseOrderWorkspace />
   if (doctype === 'Material Request' && isNew) return <NewRequirement />
   if (doctype === 'Supplier' && isNew) return <SupplierForm />
+  if (doctype === 'CRM Lead' && isNew) return <NewEnquiry />
   return <RecordPage />
 }
 
@@ -60,6 +62,7 @@ function Workspace() {
       <Route path="/payments" element={<Payments />} />
       <Route path="/payables" element={<Payables />} />
       <Route path="/people" element={<PeopleAndAccess />} />
+      <Route path="/duplicates" element={<PossibleDuplicates />} />
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/r/Quotation/:name" element={<QuotationWorkspace />} />
       <Route path="/r/:doctype/:name" element={<RecordRoute />} />

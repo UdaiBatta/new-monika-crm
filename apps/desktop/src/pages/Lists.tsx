@@ -8,6 +8,7 @@ import { isApiError } from '@monika/api-client'
 import { ListPage, type Column } from '../ListPage'
 import { date, dash, money, percent, qty, text } from '../format'
 import { Badge } from '../ui'
+import { Button } from '@/components/ui/button'
 
 export function Customers() {
   const { openTab } = useWorkspace()
@@ -56,6 +57,7 @@ export function Enquiries() {
       fetch={listLeads}
       rowKey={(r) => r.name}
       onOpen={(r) => openTab(recordPath('CRM Lead', r.name))}
+      actions={<Button size="sm" onClick={() => openTab(recordPath('CRM Lead', 'new'))}>New enquiry</Button>}
       emptyTitle="No enquiries yet"
       emptyHint="New enquiries from calls, email and marketplaces will appear here."
     />

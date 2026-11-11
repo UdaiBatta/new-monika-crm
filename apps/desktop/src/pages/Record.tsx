@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Interactions } from './Interactions'
 import { SerialHistory } from './Inventory'
 import { LedgerPanel, LifecycleButtons, PaymentPanel, SalesInvoiceButton } from './Finance'
+import { PresenceBar, RecentChanges } from '@/components/Collab'
 import { RequirementOrderPanel, SupplierInvoiceButton, SupplierPanels } from './Purchasing'
 import { useWorkspace } from '@/workspace'
 
@@ -197,6 +198,7 @@ export function RecordPage() {
                 {LIFECYCLE.includes(doctype) && <LifecycleButtons doctype={doctype} name={name} docstatus={Number(d['docstatus'])} onChanged={reload} />}
               </div>
             </header>
+            <PresenceBar doctype={doctype} name={name} opened={typeof d['modified'] === 'string' ? d['modified'] : undefined} onReload={reload} />
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-border bg-background p-4 lg:grid-cols-4">
               {layout.fields.map(([l, f, k]) => (
                 <div key={f} className="min-w-0">
@@ -221,6 +223,7 @@ export function RecordPage() {
             {doctype === 'Serial No' && <SerialHistory serial={name} />}
             {(doctype === 'CRM Lead' || doctype === 'CRM Deal' || doctype === 'Sales Order' || doctype === 'Supplier') && <Interactions doctype={doctype} name={name} user={user} />}
             {doc.data.links.length > 0 && <div className="grid gap-4 xl:grid-cols-2">{doc.data.links.map((g) => <Group key={g.label} g={g} />)}</div>}
+            <RecentChanges doctype={doctype} name={name} version={String(d['modified'] ?? '')} />
           </div>
         )
       })()}

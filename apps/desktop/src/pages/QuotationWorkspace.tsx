@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { Badge } from '@/ui'
 import { RecordLink, recordPath, useWorkspace } from '@/workspace'
 import { Interactions } from './Interactions'
+import { PresenceBar, RecentChanges } from '@/components/Collab'
 
 interface Line extends QuotationLine {
   key: string
@@ -44,8 +45,9 @@ const fromDoc = (d: QuotationDoc): Form => ({
   lines: d.items.map((i) => ({ key: key(), item_code: i.item_code, item_name: i.item_name, qty: i.qty, rate: i.rate, discount_percentage: i.discount_percentage || undefined, uom: i.uom, uom_label: i.uom })),
 })
 
-const toDraft = (f: Form, name?: string) => ({
+const toDraft = (f: Form, name?: string, modified?: string) => ({
   ...(name ? { name } : {}),
+  ...(modified ? { modified } : {}),
   party_name: f.party_name,
   contact_person: f.contact_person,
   customer_address: f.customer_address,
@@ -218,7 +220,7 @@ export function QuotationWorkspace() {
 
   const save = () =>
     run('save', async () => {
-      const saved = await saveQuotation(client, toDraft(form, doc?.name))
+      const saved = await saveQuotation(client, toDraft(form, doc?.name, doc?.modified))
       setDoc(saved)
       setForm(fromDoc(saved))
       setDirty(false)
@@ -313,6 +315,7 @@ export function QuotationWorkspace() {
         </div>
       </header>
 
+      {doc && <PresenceBar doctype="Quotation" name={doc.name} editing={dirty} opened={doc.modified} onReload={() => (!dirty || window.confirm('Reload and lose your unsaved changes?')) && void reload(doc.name)} />}
       {error && <p role="alert" className="m-0 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p>}
       {notice && <p role="status" className="m-0 flex items-center gap-2 rounded-lg border border-success/30 bg-success-soft px-3 py-2 text-[13px] text-success"><CheckCircle2 className="size-4" /> {notice}</p>}
 
@@ -438,6 +441,7 @@ export function QuotationWorkspace() {
             </section>
           ))}
           {doc && <Interactions doctype="Quotation" name={doc.name} user={user} />}
+          {doc && <RecentChanges doctype="Quotation" name={doc.name} version={doc.modified} />}
           {doc && <p className="m-0 text-[11px] text-muted-foreground">Created {date(doc.transaction_date)} · last saved {doc.modified.slice(0, 16)}</p>}
         </aside>
       </div>

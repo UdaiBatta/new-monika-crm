@@ -29,6 +29,7 @@ export interface PurchaseLine {
 
 export interface PurchaseOrderDraft {
   name?: string
+  modified?: string // version the user opened (see saveDraft)
   supplier: string
   transaction_date?: string
   schedule_date: string
@@ -102,7 +103,7 @@ export async function savePurchaseOrder(c: FrappeClient, d: PurchaseOrderDraft):
       return { ...old, item_code: i.item_code, qty: i.qty, schedule_date: d.schedule_date, ...(i.rate !== undefined ? { rate: i.rate } : {}), ...(i.uom ? { uom: i.uom } : {}) }
     }),
   }
-  const doc = await saveDraft(c, 'Purchase Order', d.name, body)
+  const doc = await saveDraft(c, 'Purchase Order', d.name, body, d.modified)
   return toPurchaseOrder(await applyTaxTemplate(c, 'Purchase Order', doc, 'Purchase Taxes and Charges Template', d.taxes_and_charges))
 }
 
@@ -151,6 +152,7 @@ export async function purchaseOrderFromRequirement(c: FrappeClient, requirement:
 
 export interface SupplierDraft {
   name?: string
+  modified?: string // version the user opened (see saveDraft)
   supplier_name: string
   supplier_group?: string
   gst_category: string // e.g. Registered Regular, Unregistered (India Compliance validates the GSTIN against it)
@@ -162,7 +164,7 @@ export async function saveSupplier(c: FrappeClient, d: SupplierDraft): Promise<s
   if (!d.supplier_name.trim()) throw new ApiError('validation', 'Enter the supplier name.')
   if (d.gst_category === 'Registered Regular' && !d.gstin) throw new ApiError('validation', 'A registered supplier needs a GSTIN.')
   const body: Row = { supplier_name: d.supplier_name.trim(), gst_category: d.gst_category, gstin: d.gstin?.trim().toUpperCase() || null, pan: d.pan?.trim().toUpperCase() || null, ...(d.supplier_group ? { supplier_group: d.supplier_group } : {}) }
-  return s((await saveDraft(c, 'Supplier', d.name, body))['name'])
+  return s((await saveDraft(c, 'Supplier', d.name, body, d.modified))['name'])
 }
 
 export interface AddressDraft {

@@ -1,5 +1,5 @@
 import {
-  BarChart3, Bell, TrendingUp, Gauge, ClipboardPen, FileSpreadsheet, PieChart, UserCog, Boxes, ClipboardList, CreditCard, FileText, HandCoins, Landmark, LayoutDashboard, ListChecks, MessageSquareText,
+  BarChart3, Bell, TrendingUp, Gauge, ClipboardPen, CopyCheck, FileSpreadsheet, PieChart, UserCog, Boxes, ClipboardList, CreditCard, FileText, HandCoins, Landmark, LayoutDashboard, ListChecks, MessageSquareText,
   PackageCheck, Receipt, ScanBarcode, Settings, ShoppingCart, Target, Truck, Users, Warehouse, type LucideIcon,
 } from 'lucide-react'
 
@@ -35,6 +35,7 @@ export const NAV: NavSection[] = [
       { path: '/enquiries', label: 'Enquiries', icon: MessageSquareText, doctype: 'CRM Lead' },
       { path: '/opportunities', label: 'Opportunities', icon: Target, doctype: 'CRM Deal' },
       { path: '/customers', label: 'Customers', icon: Users, doctype: 'Customer' },
+      { path: '/duplicates', label: 'Possible duplicates', icon: CopyCheck, doctype: 'CRM Lead' },
     ],
   },
   {

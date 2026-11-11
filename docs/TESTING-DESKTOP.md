@@ -59,6 +59,17 @@
 5. **Working groups**: click a group to change its roles (applies to everyone in it), or **New group**. Default groups: Sales, Sales management, Store, Store management, Purchasing, Purchasing management, Accounts, Accounts management, Owner (plus ERPNext's own Inventory, Manufacturing, Purchase).
 6. Sign in as a person you created: the sidebar only shows what their groups may open; everything else is refused by ERPNext.
 
+## Two people on the same record
+1. Sign in as owner.test in the app and as another user (e.g. finance.test) in a second copy or another PC; open the same record (e.g. a sales invoice).
+2. Under the title: **Also open now: Finance Test** (and "(editing)" while they have unsaved changes in an editor). It updates every 15 s; closing the tab removes you at once.
+3. If someone saves the record after you opened it, a yellow notice says **who saved it and when**, with **Reload**.
+4. If you save anyway from an outdated screen (quotation or purchase-order editor, supplier form), ERPNext refuses it: "Someone else saved this… Nothing of yours was saved – reload". Only the first save is kept; nothing is mixed.
+5. **Recent changes** at the bottom of records: who changed which field, from what to what (ERPNext version history; switched on for quotations by monika_erp).
+6. Enquiries → **New enquiry**: while typing, existing enquiries with the same email, phone (spacing ignored) or a similar organisation appear; creating one anyway needs a tick. Same for new suppliers (name, GSTIN).
+7. CRM → **Possible duplicates**: enquiries sharing an email or phone, customers/suppliers sharing a GSTIN. Nothing is merged automatically.
+
+The server part is the project's own Frappe app `backend/apps/monika_erp` (installed with `backend/provision/80-install-monika-erp.sh`; restart the backend after installing).
+
 ## Decisions waiting for you
 - **Who may create and edit suppliers?** It needs *Purchase Master Manager*. owner.test now has it (Owner group); give it to buyers by putting them in *Purchasing management* (People and access).
 - **Stock User address read** (below) – same kind of decision.

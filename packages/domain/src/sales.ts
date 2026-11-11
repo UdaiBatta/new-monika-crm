@@ -26,6 +26,7 @@ export interface QuotationLine {
 
 export interface QuotationDraft {
   name?: string
+  modified?: string // version the user opened (see saveDraft)
   party_name: string
   contact_person?: string
   customer_address?: string
@@ -122,7 +123,7 @@ export async function saveQuotation(c: FrappeClient, d: QuotationDraft): Promise
     valid_till: d.valid_till || null,
     items: d.items.map(lineOut),
   }
-  const doc = await saveDraft(c, 'Quotation', d.name, body)
+  const doc = await saveDraft(c, 'Quotation', d.name, body, d.modified)
   return toDoc(await applyTaxTemplate(c, 'Quotation', doc, 'Sales Taxes and Charges Template'))
 }
 

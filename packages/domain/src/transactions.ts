@@ -30,10 +30,15 @@ export async function amendDoc(c: FrappeClient, doctype: string, cancelledName: 
   return (await c.request<{ data: Row }>('POST', `/api/resource/${encodeURIComponent(doctype)}`, { body: copy })).data
 }
 
-/** Creates (no name) or updates a draft and returns ERPNext's version of it. */
-export async function saveDraft(c: FrappeClient, doctype: string, name: string | undefined, body: Row): Promise<Row> {
+/**
+ * Creates (no name) or updates a draft and returns ERPNext's version of it. `opened` is the record's `modified`
+ * stamp when the user opened it: ERPNext then refuses the save (TimestampMismatchError → a "conflict" error) if anyone
+ * saved in between, so nobody silently overwrites someone else's change. Updates must pass it.
+ */
+export async function saveDraft(c: FrappeClient, doctype: string, name: string | undefined, body: Row, opened?: string): Promise<Row> {
   const path = `/api/resource/${encodeURIComponent(doctype)}`
-  return (name ? await c.request<{ data: Row }>('PUT', `${path}/${encodeURIComponent(name)}`, { body }) : await c.request<{ data: Row }>('POST', path, { body })).data
+  if (!name) return (await c.request<{ data: Row }>('POST', path, { body })).data
+  return (await c.request<{ data: Row }>('PUT', `${path}/${encodeURIComponent(name)}`, { body: opened ? { ...body, modified: opened } : body })).data
 }
 
 /**
@@ -44,10 +49,11 @@ export async function applyTaxTemplate(c: FrappeClient, doctype: string, doc: Ro
   const template = wanted ?? s(doc['taxes_and_charges'])
   const hasRows = Array.isArray(doc['taxes']) && (doc['taxes'] as unknown[]).length > 0
   const name = encodeURIComponent(s(doc['name']))
-  if (!template) return hasRows && wanted === '' ? (await c.request<{ data: Row }>('PUT', `/api/resource/${encodeURIComponent(doctype)}/${name}`, { body: { taxes_and_charges: '', taxes: [] } })).data : doc
+  const stamp = { modified: s(doc['modified']) } // the version this save just produced
+  if (!template) return hasRows && wanted === '' ? (await c.request<{ data: Row }>('PUT', `/api/resource/${encodeURIComponent(doctype)}/${name}`, { body: { taxes_and_charges: '', taxes: [], ...stamp } })).data : doc
   if (hasRows && template === s(doc['taxes_and_charges'])) return doc
   const rows = await c.call<Row[]>('erpnext.controllers.accounts_controller.get_taxes_and_charges', { master_doctype: templateDoctype, master_name: template }, 'POST')
-  return (await c.request<{ data: Row }>('PUT', `/api/resource/${encodeURIComponent(doctype)}/${name}`, { body: { taxes_and_charges: template, taxes: Array.isArray(rows) ? rows : [] } })).data
+  return (await c.request<{ data: Row }>('PUT', `/api/resource/${encodeURIComponent(doctype)}/${name}`, { body: { taxes_and_charges: template, taxes: Array.isArray(rows) ? rows : [], ...stamp } })).data
 }
 
 export interface LedgerRow {

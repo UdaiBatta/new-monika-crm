@@ -64,9 +64,10 @@ export function errorFromResponse(status: number, body: unknown): ApiError {
   if (status === 403 || excType === 'PermissionError')
     return new ApiError('forbidden', text ?? 'You do not have permission to do this.', status, body)
   if (status === 404 || excType === 'DoesNotExistError') return new ApiError('not_found', text ?? 'Not found.', status, body)
-  // ISSUE-001: a MariaDB deadlock rolls the whole request back, so nothing was saved; never replay automatically.
+  // TimestampMismatchError: the record changed since it was opened (see saveDraft). QueryDeadlockError (ISSUE-001):
+  // MariaDB rolled the whole request back. Either way nothing was saved; never replay automatically.
   if (excType === 'QueryDeadlockError' || excType === 'TimestampMismatchError')
-    return new ApiError('conflict', 'Someone else changed the same stock at the same moment. Nothing was saved – reload and try again.', status, body)
+    return new ApiError('conflict', 'Someone else saved this at the same time, or after you opened it. Nothing of yours was saved – reload to see their change, then try again.', status, body)
   if (status === 409) return new ApiError('conflict', text ?? 'Another change was made at the same time. Please retry.', status, body)
   if (status === 400 || status === 417 || status === 422)
     return new ApiError('validation', text ?? 'The server rejected this request.', status, body)

@@ -327,3 +327,37 @@ describe('people and access', () => {
     expect(JSON.stringify(localStorage)).not.toContain(password) // never kept by the app
   })
 })
+
+describe('working on the same records', () => {
+  const lead = { name: 'CRM-LEAD-9', lead_name: 'Asha Rao', organization: 'Alpha Industries', email: 'asha@alpha.example', mobile_no: '+91 98765 43210', status: 'New', modified: '2026-11-12 10:00:00.000001' }
+  const extra: Extra = (method, path) => {
+    if (path.includes('monika_erp.api.presence')) return json(200, { message: { viewers: [{ user: 'priya@example.test', name: 'Priya Shah', editing: true, seconds: 3 }], modified: '2026-11-12 10:05:00.000001', modified_by: 'priya@example.test', modified_by_name: 'Priya Shah' } })
+    if (path.includes('monika_erp.api.leave')) return json(200, { message: null })
+    if (path.startsWith('/api/resource/CRM Lead/CRM-LEAD-9')) return json(200, { data: lead })
+    if (method === 'GET' && path.startsWith('/api/resource/CRM Lead?') && path.includes('or_filters')) return json(200, { data: [lead] })
+    if (method === 'POST' && path === '/api/resource/CRM Lead') return json(200, { data: { name: 'CRM-LEAD-10' } })
+    return undefined
+  }
+
+  it('a record shows who else has it open and warns when someone saved it after you opened it', async () => {
+    mount(fakeServer({ extra }))
+    await signIn()
+    fireEvent.click(await screen.findByRole('link', { name: /Enquiries/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /New enquiry/ }))
+    // the duplicate check: same phone typed with different spacing
+    fireEvent.change(await screen.findByLabelText('First name'), { target: { value: 'Asha' } })
+    fireEvent.change(screen.getByLabelText('Mobile'), { target: { value: '98765-43210' } })
+    expect(await screen.findByText(/This may already exist/)).toBeTruthy()
+    expect(screen.getByText('same phone')).toBeTruthy()
+    const create = screen.getByRole('button', { name: /Create enquiry/ }) as HTMLButtonElement
+    expect(create.disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText(/this is a different enquiry/))
+    expect(create.disabled).toBe(false)
+    // open the existing one instead
+    fireEvent.click(screen.getByRole('link', { name: 'Asha Rao' }))
+    expect(await screen.findByText(/Also open now/)).toBeTruthy()
+    expect(screen.getByText(/Priya Shah \(editing\)/)).toBeTruthy()
+    expect(screen.getByText(/saved this at/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Reload/ })).toBeTruthy()
+  })
+})

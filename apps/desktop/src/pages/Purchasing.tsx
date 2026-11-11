@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { Badge, ErrorPanel } from '@/ui'
 import { RecordLink, recordPath, useWorkspace } from '@/workspace'
 import { Card, Empty, Show } from './Inventory'
+import { DuplicateCheck, PresenceBar, RecentChanges } from '@/components/Collab'
 import { Field, Picker, input } from './QuotationWorkspace'
 
 const errorText = (e: unknown, fallback: string) => (isApiError(e) ? (e.code === 'forbidden' ? `${e.message} (Your role is not allowed to do this in ERPNext.)` : e.message) : fallback)
@@ -155,8 +156,8 @@ const fromDoc = (d: PurchaseOrderDoc): Form => ({
   supplier: d.supplier, supplier_label: d.supplier_name || d.supplier, transaction_date: d.transaction_date, schedule_date: d.schedule_date, taxes_and_charges: d.taxes_and_charges,
   lines: d.items.map((i) => ({ key: key(), item_code: i.item_code, item_name: i.item_name, qty: i.qty, rate: i.rate, uom: i.uom })),
 })
-const toDraft = (f: Form, name?: string): PurchaseOrderDraft => ({
-  ...(name ? { name } : {}), supplier: f.supplier, transaction_date: f.transaction_date, schedule_date: f.schedule_date, taxes_and_charges: f.taxes_and_charges,
+const toDraft = (f: Form, name?: string, modified?: string): PurchaseOrderDraft => ({
+  ...(name ? { name } : {}), ...(modified ? { modified } : {}), supplier: f.supplier, transaction_date: f.transaction_date, schedule_date: f.schedule_date, taxes_and_charges: f.taxes_and_charges,
   items: f.lines.map((l) => ({ item_code: l.item_code, qty: l.qty, ...(l.rate !== undefined ? { rate: l.rate } : {}), uom: l.uom })),
 })
 
@@ -202,7 +203,7 @@ export function PurchaseOrderWorkspace() {
   const hasDownstream = links.some((g) => (g.doctype === 'Purchase Receipt' || g.doctype === 'Purchase Invoice') && g.rows.ok && g.rows.value.length > 0)
 
   const save = () => run('save', async () => {
-    const saved = await savePurchaseOrder(client, toDraft(form, doc?.name))
+    const saved = await savePurchaseOrder(client, toDraft(form, doc?.name, doc?.modified))
     setDoc(saved)
     setForm(fromDoc(saved))
     setDirty(false)
@@ -240,6 +241,7 @@ export function PurchaseOrderWorkspace() {
           {doc?.docstatus === 2 && <Button onClick={amend} disabled={!!busy}><Copy /> Amend</Button>}
         </div>
       </header>
+      {doc && <PresenceBar doctype="Purchase Order" name={doc.name} editing={dirty} opened={doc.modified} onReload={() => (!dirty || window.confirm('Reload and lose your unsaved changes?')) && void reload(doc.name)} />}
       <Messages error={error} notice={notice} />
 
       <section className="grid gap-3 rounded-xl border border-border bg-background p-4 md:grid-cols-2 xl:grid-cols-5">
@@ -312,6 +314,7 @@ export function PurchaseOrderWorkspace() {
               {g.rows.ok ? (g.rows.value.length ? g.rows.value.map((r) => <div key={r.name} className="flex justify-between gap-2 text-[13px]"><RecordLink to={recordPath(r.doctype, r.name)}>{r.name}</RecordLink><Badge>{r.status}</Badge></div>) : <p className="m-0 text-[13px] text-muted-foreground">None yet.</p>) : <p className="m-0 text-[13px] text-muted-foreground">Not available for your role.</p>}
             </section>
           ))}
+          {doc && <RecentChanges doctype="Purchase Order" name={doc.name} version={doc.modified} />}
         </aside>
       </div>
       {editable && <p className="m-0 text-[11px] text-muted-foreground">Leave the rate empty to use ERPNext's buying price. GST needs a supplier with a GSTIN; India Compliance refuses it otherwise.</p>}
@@ -385,12 +388,14 @@ export function SupplierForm() {
   const { client } = useAuth()
   const ws = useWorkspace()
   const { busy, error, run } = useRunner()
-  const [f, setF] = useState({ supplier_name: '', gst_category: 'Registered Regular', gstin: '', pan: '' })
+  const [f, setF] = useState({ supplier_name: '', gst_category: 'Registered Regular', gstin: '', pan: '', modified: '' })
+  const [dupes, setDupes] = useState(0)
+  const [anyway, setAnyway] = useState(false)
   const [existing] = useAsync(async (s) => (isNew ? null : client.get<Record<string, unknown>>('Supplier', name, s)), [client, name])
   useEffect(() => {
     if (existing.status === 'ok' && existing.data) {
       const d = existing.data
-      setF({ supplier_name: String(d['supplier_name'] ?? ''), gst_category: String(d['gst_category'] ?? 'Unregistered'), gstin: String(d['gstin'] ?? ''), pan: String(d['pan'] ?? '') })
+      setF({ supplier_name: String(d['supplier_name'] ?? ''), gst_category: String(d['gst_category'] ?? 'Unregistered'), gstin: String(d['gstin'] ?? ''), pan: String(d['pan'] ?? ''), modified: String(d['modified'] ?? '') })
     }
   }, [existing])
   const set = (patch: Partial<typeof f>) => (setF((x) => ({ ...x, ...patch })), ws.setDirty(true))
@@ -406,7 +411,9 @@ export function SupplierForm() {
         <Field label="GST category"><select className={input} value={f.gst_category} onChange={(e) => set({ gst_category: e.target.value })}>{GST_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>
         <Field label="GSTIN"><input className={input} value={f.gstin} onChange={(e) => set({ gstin: e.target.value.toUpperCase() })} placeholder={f.gst_category === 'Unregistered' ? 'not registered' : '15 characters'} /></Field>
         <Field label="PAN"><input className={input} value={f.pan} onChange={(e) => set({ pan: e.target.value.toUpperCase() })} /></Field>
-        <div className="flex items-end"><Button disabled={!f.supplier_name.trim() || !!busy} onClick={() => run('save', async () => { const saved = await saveSupplier(client, { ...(isNew ? {} : { name }), ...f }); ws.setDirty(false); ws.navigate(recordPath('Supplier', saved)) })}>{busy ? <Loader2 className="animate-spin" /> : <Save />} Save supplier</Button></div>
+        {isNew && <div className="md:col-span-2"><DuplicateCheck doctype="Supplier" hints={{ name: f.supplier_name, gstin: f.gstin }} onHits={(h) => (setDupes(h.length), setAnyway(false))} /></div>}
+        {isNew && dupes > 0 && <label className="flex items-center gap-2 text-[13px] md:col-span-2"><input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} /> I checked these: this is a different supplier</label>}
+        <div className="flex items-end"><Button disabled={!f.supplier_name.trim() || !!busy || (isNew && dupes > 0 && !anyway)} onClick={() => run('save', async () => { const saved = await saveSupplier(client, { ...(isNew ? {} : { name }), ...f }); ws.setDirty(false); ws.navigate(recordPath('Supplier', saved)) })}>{busy ? <Loader2 className="animate-spin" /> : <Save />} Save supplier</Button></div>
         <div className="md:col-span-2"><Messages error={error} /></div>
       </section>
     </div>

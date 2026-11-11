@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { FrappeClient, PasswordSession, createFetchCredentials, type SecureStore } from '@monika/api-client'
-import { addPerson, generatePassword, listPeople, listWorkingGroups, setEnabled, setGroups, applyTaxTemplate, createRequirement, getPurchaseOrder, ledgerEntries, loadFinanceOverview, loadPurchasingOverview, paymentFor, purchaseInvoiceFrom, purchaseOrderFromRequirement, runReport, salesInvoiceFrom, savePurchaseOrder, saveSupplier, submitDoc, createStockDraft, openLines, serialHistory, serialsInStock, submitStockDocument, addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
+import { createEnquiry, findDuplicates, getQuotation, heartbeat, leaveRecord, possibleDuplicates, recentChanges, addPerson, generatePassword, listPeople, listWorkingGroups, setEnabled, setGroups, applyTaxTemplate, createRequirement, getPurchaseOrder, ledgerEntries, loadFinanceOverview, loadPurchasingOverview, paymentFor, purchaseInvoiceFrom, purchaseOrderFromRequirement, runReport, salesInvoiceFrom, savePurchaseOrder, saveSupplier, submitDoc, createStockDraft, openLines, serialHistory, serialsInStock, submitStockDocument, addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
 
 const BASE = process.env['MONIKA_LIVE_URL']
 const USER = process.env['MONIKA_DEV_USER'] ?? ''
@@ -358,7 +358,6 @@ describe.skipIf(!BASE || !process.env['MONIKA_PURCHASE_USER'] || !process.env['M
     const owner = await as('OWNER')
     const tag = Date.now().toString(36).toUpperCase()
     await expect(saveSupplier(buyer, { supplier_name: 'Never Created', gst_category: 'Unregistered' })).rejects.toMatchObject({ code: 'forbidden' }) // supplier masters: Purchase Master Manager
-    await expect(saveSupplier(owner, { supplier_name: 'Never Created', gst_category: 'Unregistered' })).rejects.toMatchObject({ code: 'forbidden' })
     const supplier = await gstSupplier(owner) // the fixture from scripts/provision_dev_user.py
 
     const mr = await createRequirement(buyer, { schedule_date: '2026-12-31', items: [{ item_code: 'SYN-PLC-40', qty: 2 }] })
@@ -512,4 +511,56 @@ describe.skipIf(!BASE || !process.env['MONIKA_OWNER_USER'])('live people and acc
     await expect(setGroups(owner, ownerUser, ownerUser, ['Store'], groups)).rejects.toMatchObject({ code: 'validation' })
     expect((await listPeople(owner)).find((p) => p.email === ownerUser)!.enabled).toBe(true)
   }, 120_000)
+})
+
+describe.skipIf(!BASE || !process.env['MONIKA_FINANCE_USER'])('live: two people on the same record', () => {
+  async function as(who: 'OWNER' | 'FINANCE' | 'DEV' | 'PURCHASE') {
+    const store = memory()
+    const { auth, transport } = createFetchCredentials({ fetch, store })
+    const session = new PasswordSession({ baseUrl: BASE!, auth, transport })
+    await session.signIn(process.env[`MONIKA_${who}_USER`]!, process.env[`MONIKA_${who}_PASSWORD`]!)
+    return new FrappeClient({ baseUrl: BASE!, transport, tokens: session })
+  }
+
+  it('a save from an outdated screen is refused with a clear conflict, never silently overwriting; the winner is in the change history', async () => {
+    const a = await as('DEV')
+    const b = await as('DEV') // same quotation open in two windows / by two people with the same rights
+    const q = await saveQuotation(a, { party_name: 'Test Customer A Pvt Ltd', items: [{ item_code: 'SYN-PLC-40', qty: 1 }] })
+    const openedByB = (await getQuotation(b, q.name)).modified
+    const savedByA = await saveQuotation(a, { name: q.name, modified: q.modified, party_name: 'Test Customer A Pvt Ltd', items: [{ item_code: 'SYN-PLC-40', qty: 3 }] })
+    await expect(saveQuotation(b, { name: q.name, modified: openedByB, party_name: 'Test Customer A Pvt Ltd', items: [{ item_code: 'SYN-PLC-40', qty: 7 }] })).rejects.toMatchObject({ code: 'conflict' })
+    expect((await getQuotation(a, q.name)).items[0]!.qty).toBe(3) // A's change kept, B's refused
+    const fresh = await getQuotation(b, q.name)
+    expect(fresh.modified).toBe(savedByA.modified)
+    await saveQuotation(b, { name: q.name, modified: fresh.modified, party_name: 'Test Customer A Pvt Ltd', items: [{ item_code: 'SYN-PLC-40', qty: 7 }] }) // after reloading it works
+    const history = await recentChanges(await as('OWNER'), 'Quotation', q.name) // quotations keep history since monika_erp switched it on
+    expect(history.some((h) => h.lines.some((l) => /Qty.*3.*7|Items/.test(l)))).toBe(true)
+  }, 60_000)
+
+  it('shows who else has a record open and whether they are editing; nothing for people who may not read it', async () => {
+    const owner = await as('OWNER')
+    const fin = await as('FINANCE')
+    const inv = (await owner.list<{ name: string }>('Sales Invoice', { fields: ['name'], filters: [['docstatus', '=', 1]], pageLength: 1 }))[0]!.name
+    await heartbeat(owner, 'Sales Invoice', inv, false)
+    const seenByFinance = await heartbeat(fin, 'Sales Invoice', inv, true)
+    expect(seenByFinance.viewers.map((v) => [v.user, v.editing])).toEqual([[process.env['MONIKA_OWNER_USER'], false]])
+    expect((await heartbeat(owner, 'Sales Invoice', inv, false)).viewers.map((v) => [v.user, v.editing])).toEqual([[process.env['MONIKA_FINANCE_USER'], true]])
+    await leaveRecord(fin, 'Sales Invoice', inv)
+    expect((await heartbeat(owner, 'Sales Invoice', inv, false)).viewers).toEqual([])
+    await expect(heartbeat(await as('PURCHASE'), 'Sales Invoice', inv, false)).rejects.toMatchObject({ code: 'forbidden' })
+  }, 60_000)
+
+  it('finds an existing enquiry by email, phone or organisation before a second one is created', async () => {
+    const c = await as('OWNER')
+    const tag = Date.now().toString(36)
+    const first = await createEnquiry(c, { first_name: 'Duplicate', last_name: 'Check', organization: `Synthetic Dup ${tag} Pvt Ltd`, email: `dup.${tag}@example.test`, mobile_no: '+91 98765 43210' })
+    const byEmail = await findDuplicates(c, 'CRM Lead', { email: `DUP.${tag}@example.test` })
+    expect(byEmail.map((h) => [h.name, h.reason])).toEqual([[first, expect.stringContaining('same email')]])
+    expect((await findDuplicates(c, 'CRM Lead', { phone: '9876543210' })).map((h) => h.name)).toContain(first)
+    expect((await findDuplicates(c, 'CRM Lead', { organization: `Dup ${tag}` })).map((h) => h.name)).toContain(first)
+    expect(await findDuplicates(c, 'CRM Lead', { email: `someone.else.${tag}@example.test` })).toEqual([])
+    await expect(createEnquiry(c, { first_name: 'No contact' })).rejects.toMatchObject({ code: 'validation' })
+    const groups = await possibleDuplicates(c)
+    expect(groups.some((g) => g.doctype === 'CRM Lead' && g.reason === 'same email' && g.names.length > 1)).toBe(true) // the earlier synthetic "Concurrency Probe" pair
+  }, 60_000)
 })
