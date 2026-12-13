@@ -7,26 +7,28 @@ import { DuplicateCheck } from '@/components/Collab'
 import { Button } from '@/components/ui/button'
 import { useAsync } from '@/hooks'
 import { Badge, ErrorPanel } from '@/ui'
-import { RecordLink, recordPath, useWorkspace } from '@/workspace'
+import { RecordLink, recordPath, useWorkspace, useTabMemory } from '@/workspace'
 import { Field, input } from './QuotationWorkspace'
 import { CreateAnyway, Messages } from './Purchasing'
 
 export function NewEnquiry() {
-  const { client } = useAuth()
+  const { client, state } = useAuth()
   const ws = useWorkspace()
-  const [f, setF] = useState({ first_name: '', last_name: '', organization: '', email: '', mobile_no: '' })
+  const [f, setF] = useTabMemory('new-enquiry', { first_name: '', last_name: '', organization: '', email: '', mobile_no: '', request: '' })
   const [hits, setHits] = useState<DuplicateHit[]>([])
   const [anyway, setAnyway] = useState(false)
   const [refused, setRefused] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const set = (patch: Partial<typeof f>) => (setF((x) => ({ ...x, ...patch })), setAnyway(false), setRefused(false), ws.setDirty(true))
+  const set = (patch: Partial<typeof f>) => (setF({ ...f, ...patch }), setAnyway(false), setRefused(false), ws.setDirty(true))
   const create = async (allowDuplicate: boolean) => {
     setBusy(true)
     setError(undefined)
     setRefused(false)
     try {
-      const name = await createEnquiry(client, f, allowDuplicate)
+      if (state.status !== 'signed-in') return
+      const name = await createEnquiry(client, { ...f, lead_owner: state.user.email }, allowDuplicate)
+      setF({ first_name: '', last_name: '', organization: '', email: '', mobile_no: '', request: '' })
       ws.setDirty(false)
       ws.navigate(recordPath('CRM Lead', name))
     } catch (e) {
@@ -41,14 +43,15 @@ export function NewEnquiry() {
       <header>
         <p className="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">Enquiry</p>
         <h1 className="m-0 text-xl font-semibold">New enquiry</h1>
-        <p className="m-0 text-[13px] text-muted-foreground">While you type, existing enquiries with the same email, phone or a similar organisation are shown, so the same customer is not entered twice.</p>
+        <p className="m-0 text-base text-muted-foreground">You will be assigned this enquiry. Check for a matching request before creating it.</p>
       </header>
-      <section className="grid gap-3 rounded-xl border border-border bg-background p-4 md:grid-cols-2">
+      <section className="grid gap-3 rounded-xl border border-border bg-background p-4 md:grid-cols-2 [&_label]:text-sm [&_input]:text-base [&_textarea]:h-20 [&_textarea]:text-base">
         <Field label="First name"><input className={input} value={f.first_name} onChange={(e) => set({ first_name: e.target.value })} /></Field>
         <Field label="Last name"><input className={input} value={f.last_name} onChange={(e) => set({ last_name: e.target.value })} /></Field>
         <Field label="Organisation" className="md:col-span-2"><input className={input} value={f.organization} onChange={(e) => set({ organization: e.target.value })} /></Field>
         <Field label="Email"><input type="email" className={input} value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field>
         <Field label="Mobile"><input className={input} value={f.mobile_no} onChange={(e) => set({ mobile_no: e.target.value })} /></Field>
+        <Field label="Customer request" className="md:col-span-2"><textarea className={input} placeholder="Include the model and quantity" value={f.request} onChange={(e) => set({ request: e.target.value })} /></Field>
         <div className="md:col-span-2"><DuplicateCheck doctype="CRM Lead" hints={{ organization: f.organization, email: f.email, phone: f.mobile_no }} onHits={setHits} /></div>
         {hits.length > 0 && (
           <label className="flex items-center gap-2 text-[13px] md:col-span-2">

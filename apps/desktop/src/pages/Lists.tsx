@@ -1,10 +1,10 @@
 import { useSearchParams } from 'react-router-dom'
 import { recordPath, useWorkspace } from '../workspace'
 import {
-  listCustomers, listDeals, listItems, listLeads, stockForItems,
+  listCustomers, listDeals, listItems, listLeads, stockForItems, enquiryKinds, workStages, localDay,
   type CustomerRow, type DealRow, type ItemRow, type LeadRow, type Page, type StockLevel,
 } from '@monika/domain'
-import { isApiError } from '@monika/api-client'
+import { isApiError, type FilterTuple } from '@monika/api-client'
 import { ListPage, type Column } from '../ListPage'
 import { date, dash, money, percent, qty, text } from '../format'
 import { Badge } from '../ui'
@@ -38,29 +38,38 @@ export function Customers() {
 
 export function Enquiries() {
   const { openTab } = useWorkspace()
+  const today = localDay(new Date())
   const columns: Column<LeadRow>[] = [
-    { header: 'Contact', sortField: 'lead_name', render: (r) => <strong>{text(r.lead_name)}</strong> },
-    { header: 'Organisation', sortField: 'organization', render: (r) => text(r.organization) },
-    { header: 'Status', sortField: 'status', render: (r) => (r.converted ? <Badge tone="success">Converted</Badge> : <Badge tone="info">{text(r.status)}</Badge>) },
-    { header: 'Source', render: (r) => text(r.source) },
-    { header: 'Phone', render: (r) => text(r.mobile_no) },
-    { header: 'Owner', render: (r) => text(r.lead_owner) },
+    { header: 'Contact', sortField: 'lead_name', render: r => <><strong>{text(r.lead_name)}</strong><div>{r.mobile_no}</div></> },
+    { header: 'Organisation', sortField: 'organization', render: r => <>{text(r.organization)}<div className="line-clamp-2 text-muted-foreground">{r.custom_me_request}</div></> },
+    { header: 'Work stage', render: r => <>
+      <span className={r.custom_me_stage === 'Issue reported' ? 'font-semibold text-danger' : 'font-medium'}>{r.custom_me_stage || r.custom_me_kind || 'Needs a label'}</span>
+      {!!r.custom_me_hold && <strong className="block text-danger">On hold · {r.custom_me_review && r.custom_me_review <= today ? 'Review due' : 'Review'} {date(r.custom_me_review)}</strong>}
+    </> },
+    { header: 'CRM status', sortField: 'status', render: r => <>{r.converted ? 'Converted' : text(r.status)}<div className="text-muted-foreground">{r.source}</div></> },
+    { header: 'Owner', render: r => r.lead_owner || 'Unassigned' },
     { header: 'Updated', sortField: 'modified', render: (r) => date(r.modified) },
   ]
   return (
-    <ListPage
+    <div className="enquiry-inbox"><ListPage
       title="Enquiries"
-      subtitle="Incoming leads (CRM Lead)"
-      searchPlaceholder="Search contact, organisation or phone"
+        subtitle="Find a request, check who is handling it and update its label."
+        searchPlaceholder="Search contact, phone, company or request"
+        views={[
+          { label: 'On hold', filters: [['custom_me_hold', '=', 1]] },
+          { label: 'Review due', filters: [['custom_me_hold', '=', 1], ['custom_me_review', '<=', today]] },
+          ...enquiryKinds.map(label => ({ label, filters: [['custom_me_kind', '=', label] as FilterTuple] })),
+          ...workStages.map(label => ({ label, filters: [['custom_me_stage', '=', label] as FilterTuple] })),
+        ]}
       columns={columns}
       defaultSort={{ field: 'modified', dir: 'desc' }}
       fetch={listLeads}
       rowKey={(r) => r.name}
       onOpen={(r) => openTab(recordPath('CRM Lead', r.name))}
       actions={<Button size="sm" onClick={() => openTab(recordPath('CRM Lead', 'new'))}>New enquiry</Button>}
-      emptyTitle="No enquiries yet"
-      emptyHint="New enquiries from calls, email and marketplaces will appear here."
-    />
+        emptyTitle="No matching enquiries"
+        emptyHint="Clear your search or choose All records to see more."
+      /></div>
   )
 }
 

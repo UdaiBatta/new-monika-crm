@@ -10,6 +10,7 @@ import { Badge, ErrorPanel, Loading, describeError } from '@/ui'
 import { RecordLink, recordPath } from '@/workspace'
 import { Button } from '@/components/ui/button'
 import { Interactions } from './Interactions'
+import { EnquiryLabels } from './EnquiryLabels'
 import { SerialHistory } from './Inventory'
 import { LedgerPanel, LifecycleButtons, PaymentPanel, SalesInvoiceButton } from './Finance'
 import { PresenceBar, RecentChanges } from '@/components/Collab'
@@ -186,11 +187,12 @@ export function RecordPage() {
             <header className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
-                <h1 className="text-xl font-semibold text-foreground">{name}</h1>
+                <h1 className="text-xl font-semibold text-foreground">{doctype === 'CRM Lead' && d['lead_name'] ? String(d['lead_name']) : name}</h1>
+                {doctype === 'CRM Lead' && !!d['lead_name'] && <div className="text-sm text-muted-foreground">{name}</div>}
                 {typeof d[layout.subtitle] === 'string' && d[layout.subtitle] !== name && <p className="text-[13px] text-muted-foreground">{String(d[layout.subtitle])}</p>}
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {status && <Badge tone={/cancel|lost|overdue/i.test(status) ? 'danger' : /draft|unpaid|to /i.test(status) ? 'warning' : 'info'}>{status}</Badge>}
+                {status && doctype !== 'CRM Lead' && <Badge tone={/cancel|lost|overdue/i.test(status) ? 'danger' : /draft|unpaid|to /i.test(status) ? 'warning' : 'info'}>{status}</Badge>}
                 {doctype === 'Purchase Order' && d['docstatus'] === 1 && Number(d['per_received']) < 100 && <Button onClick={() => ws.openTab(`/receive/${encodeURIComponent(name)}`)}>Receive goods</Button>}
                 {doctype === 'Sales Order' && d['docstatus'] === 1 && Number(d['per_delivered']) < 100 && <Button onClick={() => ws.openTab(`/dispatch/${encodeURIComponent(name)}`)}>Dispatch</Button>}
                 {(doctype === 'Sales Order' || doctype === 'Delivery Note') && d['docstatus'] === 1 && Number(d['per_billed']) < 100 && <SalesInvoiceButton from={doctype} source={name} />}
@@ -198,12 +200,13 @@ export function RecordPage() {
                 {LIFECYCLE.includes(doctype) && <LifecycleButtons doctype={doctype} name={name} docstatus={Number(d['docstatus'])} onChanged={reload} />}
               </div>
             </header>
-            <PresenceBar doctype={doctype} name={name} opened={typeof d['modified'] === 'string' ? d['modified'] : undefined} onReload={reload} />
+            <PresenceBar doctype={doctype} name={name} editing={!!ws.active.dirty} opened={typeof d['modified'] === 'string' ? d['modified'] : undefined} onReload={reload} />
+            {doctype === 'CRM Lead' && <EnquiryLabels doc={d} reload={reload} />}
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-border bg-background p-4 lg:grid-cols-4">
               {layout.fields.map(([l, f, k]) => (
                 <div key={f} className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">{l}</dt>
-                  <dd className="m-0 truncate text-[13px] text-foreground">{show(d[f], k)}</dd>
+                  <dt className="text-sm text-muted-foreground">{doctype === 'CRM Lead' && f === 'status' ? 'CRM status' : l}</dt>
+                  <dd className="m-0 text-base text-foreground [overflow-wrap:anywhere]">{show(d[f], k)}</dd>
                 </div>
               ))}
             </dl>

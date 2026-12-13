@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import * as M from './workspace-model'
 
 interface WorkspaceApi {
+  memory: Map<string, unknown>
   state: M.WorkspaceState
   active: M.WorkspaceTab
   /** Go somewhere inside the current tab (sidebar modules, filters). */
@@ -49,10 +50,15 @@ const pathOf = (l: { pathname: string; search: string }) => l.pathname + l.searc
 
 export function WorkspaceProvider({ user, server, children }: { user: string; server: string; children: ReactNode }) {
   const key = M.storageKey(user, server)
+  const memory = useMemo(() => new Map<string, unknown>(), [key])
   const location = useLocation()
   const go = useNavigate()
   const [state, setState] = useState<M.WorkspaceState>(() => M.deserialize(read(key)) ?? M.initialState(pathOf(location)))
   const stateRef = useRef(state)
+  useEffect(() => {
+    const open = new Set(state.tabs.map(t => t.id))
+    for (const k of memory.keys()) if (!open.has(k.split(':')[0]!)) memory.delete(k)
+  }, [state.tabs, memory])
   stateRef.current = state
 
   // On start, show the restored active tab.
@@ -93,6 +99,7 @@ export function WorkspaceProvider({ user, server, children }: { user: string; se
       return dirty.length === 0 || window.confirm('A tab you are closing has unsaved changes. Close it anyway?')
     }
     return {
+      memory,
       state,
       active: M.activeTab(state),
       navigate: (path) => {
@@ -110,17 +117,16 @@ export function WorkspaceProvider({ user, server, children }: { user: string; se
         return confirmClose(s().tabs.slice(i + 1).map((t) => t.id)) && apply(M.closeToRight(s(), id))
       },
       reorder: (ids) => setState(M.reorder(s(), ids)),
-      setDirty: (dirty) => setState(M.setDirty(s(), s().activeId, dirty)),
+      setDirty: (dirty) => setState(current => M.setDirty(current, state.activeId, dirty)),
     }
-  }, [state, go, apply])
+  }, [state, go, apply, memory])
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>
 }
 
 /** Per-tab view memory (search text, sort, page): kept in memory only, dropped when the app closes. */
-const memory = new Map<string, unknown>()
 export function useTabMemory<T>(name: string, initial: T): [T, (v: T) => void] {
-  const { active } = useWorkspace()
+  const { active, memory } = useWorkspace()
   const k = `${active.id}:${name}`
   const [value, setValue] = useState<T>(() => (memory.has(k) ? (memory.get(k) as T) : initial))
   const set = useCallback(
@@ -128,7 +134,7 @@ export function useTabMemory<T>(name: string, initial: T): [T, (v: T) => void] {
       memory.set(k, v)
       setValue(v)
     },
-    [k],
+    [k, memory],
   )
   return [value, set]
 }

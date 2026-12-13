@@ -110,7 +110,7 @@ describe('desktop app', () => {
     fireEvent.click(screen.getByText('ਸ਼ੁਰੂ ਕਰੋ'))
     fireEvent.click(screen.getByText('ਅੱਗੇ'))
     fireEvent.click(screen.getByText('ਖੋਲ੍ਹੋ'))
-    expect(await screen.findByText('New enquiry')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'New enquiry' })).toBeTruthy()
     expect(fake.server.calls.some(c => c.path.includes('/api/resource/') && c.method !== 'GET')).toBe(false)
     expect(guideKey('other@example.test', BASE)).not.toBe(preference)
   })
@@ -370,6 +370,34 @@ describe('working on the same records', () => {
     if (method === 'POST' && path === '/api/resource/CRM Lead') return json(200, { data: { name: 'CRM-LEAD-10' } })
     return undefined
   }
+
+  it('keeps the PO stage during a hold, requires a review date and sends the opened version', async () => {
+    const fake = fakeServer({ extra: (method, path, body) => {
+      if (path.startsWith('/api/resource/CRM Lead?')) return json(200, { data: [lead] })
+      if (method === 'PUT' && path.endsWith(lead.name)) return json(200, { data: { ...lead, ...JSON.parse(body) } })
+      if (path.includes('presence')) return json(200, { message: { viewers: [], modified: lead.modified, modified_by: 'sales@example.test' } })
+      return extra(method, path, body)
+    } })
+    mount(fake)
+    await signIn()
+    fireEvent.click(await screen.findByRole('link', { name: /Enquiries/ }))
+    fireEvent.change(await screen.findByLabelText('Filter records'), { target: { value: 'On hold' } })
+    await waitFor(() => expect(fake.server.calls.some(c => c.path.includes('custom_me_hold","=",1'))).toBe(true))
+    fireEvent.click(await screen.findByText('Asha Rao'))
+    fireEvent.change(await screen.findByLabelText('Enquiry type'), { target: { value: 'Business enquiry' } })
+    fireEvent.change(screen.getByLabelText('Work stage'), { target: { value: 'PO received - delivery pending' } })
+    fireEvent.click(screen.getByLabelText('On hold'))
+    fireEvent.click(screen.getByText('Save labels'))
+    await screen.findByText('Enter the reason and the next review date.')
+    expect(fake.server.calls.some(c => c.method === 'PUT')).toBe(false)
+    fireEvent.change(screen.getByLabelText('Reason for hold'), { target: { value: 'Waiting for drawings' } })
+    fireEvent.change(screen.getByLabelText('Next review'), { target: { value: '2030-01-01' } })
+    fireEvent.click(screen.getByText('Save labels'))
+    await screen.findByText('Labels saved')
+    expect(JSON.parse(fake.server.calls.find(c => c.method === 'PUT')!.body)).toMatchObject({
+      modified: lead.modified, custom_me_hold: 1, custom_me_stage: 'PO received - delivery pending',
+    })
+  })
 
   it('a record shows who else has it open and warns when someone saved it after you opened it', async () => {
     mount(fakeServer({ extra }))

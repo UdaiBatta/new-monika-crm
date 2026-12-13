@@ -124,6 +124,8 @@ export async function findDuplicates(c: FrappeClient, doctype: 'CRM Lead' | 'Cus
 }
 
 export interface NewEnquiry {
+  lead_owner?: string
+  request?: string
   first_name: string
   last_name?: string
   organization?: string
@@ -135,7 +137,9 @@ export async function createEnquiry(c: FrappeClient, e: NewEnquiry, allowDuplica
   if (!e.first_name.trim()) throw new ApiError('validation', "Enter the contact's first name.")
   if (!e.email?.trim() && !e.mobile_no?.trim()) throw new ApiError('validation', 'Enter an email or a phone number, so the enquiry can be followed up (and duplicates found).')
   const body = { first_name: e.first_name.trim(), last_name: e.last_name?.trim() || null, organization: e.organization?.trim() || null, email: e.email?.trim().toLowerCase() || null, mobile_no: e.mobile_no?.trim() || null }
-  return s((await saveDraft(c, 'CRM Lead', undefined, body, undefined, allowDuplicate))['name'])
+  return s((await saveDraft(c, 'CRM Lead', undefined, {
+    ...body, lead_owner: e.lead_owner, custom_me_request: e.request?.trim(),
+  }, undefined, allowDuplicate))['name'])
 }
 
 export interface DuplicateGroup {

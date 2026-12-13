@@ -98,6 +98,11 @@ export async function listCustomerInvoices(c: FrappeClient, customer: string, si
 
 // ------------------------------------------------------------------ enquiries = Frappe CRM leads
 export const leadRowSchema = z.object({
+  custom_me_kind: text,
+  custom_me_stage: text,
+  custom_me_hold: flag,
+  custom_me_review: text,
+  custom_me_request: text,
   name: z.string(),
   lead_name: text,
   organization: text,
@@ -114,9 +119,10 @@ export type LeadRow = z.infer<typeof leadRowSchema>
 
 export const leadSpec: ListSpec<LeadRow> = {
   doctype: 'CRM Lead',
-  fields: ['name', 'lead_name', 'organization', 'email', 'mobile_no', 'status', 'lead_owner', 'source', 'territory', 'converted', 'modified'],
+  fields: ['name', 'lead_name', 'organization', 'email', 'mobile_no', 'status', 'lead_owner', 'source', 'territory', 'converted', 'modified',
+    'custom_me_kind', 'custom_me_stage', 'custom_me_hold', 'custom_me_review', 'custom_me_request'],
   schema: leadRowSchema,
-  searchFields: ['name', 'lead_name', 'organization', 'email', 'mobile_no'],
+  searchFields: ['name', 'lead_name', 'organization', 'email', 'mobile_no', 'custom_me_request'],
   sortable: ['lead_name', 'organization', 'status', 'modified'],
   defaultSort: { field: 'modified', dir: 'desc' },
 }

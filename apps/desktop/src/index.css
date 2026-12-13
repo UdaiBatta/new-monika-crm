@@ -129,6 +129,23 @@
   &::-webkit-scrollbar { display: none; }
 }
 
+.enquiry-inbox { container-type: inline-size; font-size: 1rem; }
+.enquiry-inbox .toolbar { flex-wrap: wrap; gap: .75rem; }
+.enquiry-inbox .toolbar input { flex: 1 1 14rem; min-width: 0; font-size: 1rem; }
+.enquiry-inbox .page-header > div:first-child { min-width: 0; }
+.enquiry-inbox .actions button { font-size: .9375rem; min-height: 2.5rem; }
+.enquiry-inbox table { table-layout: fixed; }
+.enquiry-inbox :is(td, th) { white-space: normal; overflow-wrap: anywhere; max-width: none; font-size: .9375rem; }
+.enquiry-inbox tr:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+@container (max-width: 52rem) {
+  .enquiry-inbox tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-bottom: 1px solid var(--border); }
+  .enquiry-inbox tbody td { border: none; }
+  .enquiry-inbox :is(thead, tbody) { display: block; }
+  .enquiry-inbox thead tr { display: flex; flex-wrap: wrap; }
+  .enquiry-inbox thead th:not(:has(button)) { display: none; }
+  .enquiry-inbox td::before { content: attr(data-field); display: block; font-size: .875rem; color: var(--muted-foreground); }
+}
+
 @keyframes presence-in {
   from { opacity: .35; }
   to { opacity: 1; }

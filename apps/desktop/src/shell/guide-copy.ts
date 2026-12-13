@@ -7,7 +7,7 @@ export const actions = {
   pa: ['ਆਪਣੀ ਭਾਸ਼ਾ ਚੁਣੋ', 'ਸ਼ੁਰੂ ਕਰੋ', 'ਬਾਅਦ ਵਿੱਚ', 'ਪਿੱਛੇ', 'ਅੱਗੇ', 'ਸਮਾਪਤ', 'ਖੋਲ੍ਹੋ', 'ਪੜਾਅ', 'ਗਾਈਡ ਬੰਦ ਕਰੋ'],
 } as const
 
-type Lesson = { path?: string } & Record<Language, [heading: string, instruction: string]>
+type Lesson = { path?: string; target?: string } & Record<Language, [heading: string, instruction: string]>
 export const lessons: Lesson[] = [
   {
     en: ['Find your way around', 'Choose a section on the left. Each record opens in a tab at the top. Use Search records to find a record. This guide never submits anything for you.'],
@@ -25,6 +25,13 @@ export const lessons: Lesson[] = [
     en: ['Check before adding an enquiry', 'Search by phone or company. Compare the request and check the owner before replying. For the same request, use Interactions to record the follow-up.'],
     hi: ['नई पूछताछ दर्ज करने से पहले जाँचें', 'फ़ोन नंबर या कंपनी खोजें। जवाब देने से पहले माँग और ज़िम्मेदार व्यक्ति देखें। वही माँग हो तो पुराना रिकॉर्ड खोलकर Interactions में बातचीत लिखें।'],
     pa: ['ਨਵੀਂ ਪੁੱਛਗਿੱਛ ਦਰਜ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਜਾਂਚੋ', 'ਫ਼ੋਨ ਨੰਬਰ ਜਾਂ ਕੰਪਨੀ ਲੱਭੋ। ਜਵਾਬ ਦੇਣ ਤੋਂ ਪਹਿਲਾਂ ਮੰਗ ਅਤੇ ਜ਼ਿੰਮੇਵਾਰ ਵਿਅਕਤੀ ਦੇਖੋ। ਉਹੀ ਮੰਗ ਹੋਵੇ ਤਾਂ ਪੁਰਾਣਾ ਰਿਕਾਰਡ ਖੋਲ੍ਹ ਕੇ Interactions ਵਿੱਚ ਗੱਲਬਾਤ ਲਿਖੋ।'],
+  },
+  {
+    path: '/enquiries',
+    target: '[data-hold-control]',
+    en: ['Keep a delayed job visible', 'Open the enquiry. Choose its work stage. If work stops, tick On hold, enter the reason and next review date, then choose Save labels. Find these jobs under On hold.'],
+    hi: ['रुके हुए काम का ध्यान रखें', 'पूछताछ खोलकर Work stage चुनें। काम रुक जाए तो On hold पर टिक करें। वजह और अगली जाँच की तारीख भरकर Save labels दबाएँ। ऐसे काम On hold में मिलेंगे।'],
+    pa: ['ਰੁਕੇ ਹੋਏ ਕੰਮ ਦਾ ਧਿਆਨ ਰੱਖੋ', 'ਪੁੱਛਗਿੱਛ ਖੋਲ੍ਹ ਕੇ Work stage ਚੁਣੋ। ਕੰਮ ਰੁਕ ਜਾਵੇ ਤਾਂ On hold ਉੱਤੇ ਟਿੱਕ ਕਰੋ। ਕਾਰਨ ਤੇ ਅਗਲੀ ਜਾਂਚ ਦੀ ਤਾਰੀਖ ਭਰ ਕੇ Save labels ਦਬਾਓ। ਇਹ ਕੰਮ On hold ਵਿੱਚ ਮਿਲਣਗੇ।'],
   },
   {
     path: '/quotations',

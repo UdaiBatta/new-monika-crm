@@ -6,6 +6,7 @@
  *   MONIKA_LIVE_URL=http://127.0.0.1:8000 MONIKA_OAUTH_CLIENT_ID=... npm test --workspace @monika/desktop -- live
  */
 import { describe, expect, it } from 'vitest'
+import { updateWork, readWork } from '@monika/domain'
 import { FrappeClient, PasswordSession, createFetchCredentials, type SecureStore } from '@monika/api-client'
 import { insertAllowingDuplicate, isDuplicateRefusal, openRequestsFor, createEnquiry, findDuplicates, getQuotation, heartbeat, leaveRecord, possibleDuplicates, recentChanges, addPerson, generatePassword, listPeople, listWorkingGroups, setEnabled, setGroups, applyTaxTemplate, createRequirement, getPurchaseOrder, ledgerEntries, loadFinanceOverview, loadPurchasingOverview, paymentFor, purchaseInvoiceFrom, purchaseOrderFromRequirement, runReport, salesInvoiceFrom, savePurchaseOrder, saveSupplier, submitDoc, createStockDraft, openLines, serialHistory, serialsInStock, submitStockDocument, addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
 
@@ -49,6 +50,28 @@ describe.skipIf(!BASE)('live backend (Frappe v16)', () => {
     const afterwards = await fetch(`${BASE}/api/method/frappe.auth.get_logged_user`, { headers: { cookie: `sid=${sid}` } })
     expect(afterwards.status).toBe(401) // the old session id no longer works anywhere
   })
+
+  it('tracks a synthetic enquiry on hold without losing the PO stage or accepting stale updates', async () => {
+    const { client, session } = await signedIn()
+    try {
+      const email = 'synthetic-label-' + Date.now() + '@example.test'
+      const name = await createEnquiry(client, { first_name: 'Synthetic Label Test', email, lead_owner: USER })
+      const load = () => client.get<Record<string, unknown>>('CRM Lead', name)
+      const before = await load()
+      const work = { kind: 'Business enquiry', request: 'Synthetic panel', stage: 'PO received - delivery pending',
+        hold: true, reason: 'Synthetic component delay', review: '2030-01-05' }
+      await updateWork(client, name, String(before['modified']), work)
+      const held = await load()
+      expect(readWork(held)).toEqual(work)
+      expect(held['status']).toEqual(before['status'])
+      const filtered = await listLeads(client, { search: email, filters: [['custom_me_hold', '=', 1]], page: 1, pageSize: 5 })
+      expect(filtered.rows[0]?.name).toBe(name)
+      await expect(updateWork(client, name, String(before['modified']), { ...work, hold: false })).rejects.toMatchObject({ code: 'conflict' })
+      expect(readWork(await load())).toEqual(work)
+      await updateWork(client, name, String(held['modified']), { ...work, hold: false })
+      expect(readWork(await load())).toEqual({ ...work, hold: false, reason: '', review: '' })
+    } finally { await session.signOut() }
+  }, 30000)
 
   it('refuses a wrong password', async () => {
     const p = platform()

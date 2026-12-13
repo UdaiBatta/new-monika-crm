@@ -41,6 +41,7 @@ function SidebarItem({ item, active, collapsed, onOpen }: { item: NavItem; activ
   const link = (
     <a
       href={`#${item.path}`}
+      data-guide-nav={item.path}
       onClick={click}
       onAuxClick={(e) => e.button === 1 && click(e)}
       aria-current={active ? 'page' : undefined}
@@ -71,7 +72,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
   const { theme, toggle } = useTheme()
   const current = moduleOf(ws.active.path)
   const user = state.status === 'signed-in' ? state.user : { email: '', fullName: '' }
-  const open = (item: NavItem, newTab: boolean) => (newTab ? ws.openTab(item.path) : ws.navigate(item.path))
+  const open = (item: NavItem, newTab: boolean) => (newTab || ws.active.dirty ? ws.openTab(item.path) : ws.navigate(item.path))
 
   return (
     <motion.aside initial={false} animate={{ width: collapsed ? 64 : 240 }} transition={spring} className="flex shrink-0 flex-col overflow-clip bg-sidebar text-sidebar-foreground" aria-label="Main navigation">
@@ -305,7 +306,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
       </nav>
       {local && <span className="rounded-full border border-warning/40 bg-warning-soft px-2.5 py-0.5 text-sm font-medium text-warning" title={`Server: ${serverUrl}`}>Local · test data</span>}
       {state.status === 'signed-in' && <Guide accountKey={guideKey(state.user.email, serverUrl)} />}
-      <button onClick={onSearch} className="flex h-8 w-64 items-center gap-2 rounded-md border border-border bg-muted px-2.5 text-[13px] text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+      <button data-guide-search="" onClick={onSearch} className="flex h-8 w-64 items-center gap-2 rounded-md border border-border bg-muted px-2.5 text-[13px] text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
         <Search className="size-4" /> Search records…
         <kbd className="ml-auto rounded border border-border bg-background px-1.5 text-[11px]">Ctrl K</kbd>
       </button>

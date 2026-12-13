@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
-import { BookOpen, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, BookOpen, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { NAV } from '@/routes'
 import { useWorkspace } from '@/workspace'
@@ -20,6 +20,29 @@ function preference(key: string): Language | null {
 
 const destinations = NAV.flatMap(section => section.items)
 
+/** Point to real controls, including links below the visible part of the sidebar. */
+function useSpotlight(selector: string | undefined) {
+  const [box, setBox] = useState<DOMRect>()
+  useLayoutEffect(() => {
+    const target = selector && document.querySelector(selector)
+    if (!target) { setBox(undefined); return }
+    const measure = () => {
+      target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+      const rect = target.getBoundingClientRect()
+      setBox(rect.width && rect.height ? rect : undefined)
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined
+    observer?.observe(target)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [selector])
+  return box
+}
+
 export function Guide({ accountKey }: { accountKey: string }) {
   const [saved] = useState(() => preference(accountKey))
   const [paused, setPaused] = useState<number | null>(null)
@@ -32,7 +55,11 @@ export function Guide({ accountKey }: { accountKey: string }) {
   const [choose, start, later, back, next, finish, open, progress, close] = actions[lang]
   const lesson = step !== null && step >= 0 ? course[step] : undefined
   const destination = destinations.find(i => i.path === lesson?.path)
-  const canVisit = destination && (!destination.doctype || allowed(destination.doctype))
+  const target = lesson?.target && document.querySelector(lesson.target) ? lesson.target : undefined
+  const box = useSpotlight(!lesson ? undefined : target ?? (destination ? `[data-guide-nav="${destination.path}"]` :
+    step === 0 ? '[data-guide-search]' : '[data-guide-trigger]'))
+  const Pointer = destination ? ArrowLeft : ArrowUp
+  const canVisit = !target && destination && (!destination.doctype || allowed(destination.doctype))
     && !ws.active.dirty && ws.state.tabs.length < MAX_TABS
   const end = () => {
     try { localStorage.setItem(accountKey, lang) } catch { /* device storage disabled */ }
@@ -53,11 +80,24 @@ export function Guide({ accountKey }: { accountKey: string }) {
     setPaused(null)
   }}>
     <Dialog.Trigger asChild>
-      <Button ref={trigger} variant="outline" title="Guide · हिन्दी · ਪੰਜਾਬੀ"><BookOpen /> Guide{paused !== null && ' · ' + (paused + 1) + '/' + course.length}</Button>
+      <Button data-guide-trigger="" ref={trigger} variant="outline" title="Guide · हिन्दी · ਪੰਜਾਬੀ"><BookOpen /> Guide{paused !== null && ' · ' + (paused + 1) + '/' + course.length}</Button>
     </Dialog.Trigger>
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/50" />
+      <Dialog.Overlay className={box ? 'fixed inset-0 z-[80] overflow-clip' : 'fixed inset-0 z-[80] bg-black/50'}>
+        {box && <>
+          <div aria-hidden className="absolute rounded-lg ring-2 ring-white" style={{
+            left: box.left - 2, top: box.top - 2, width: box.width + 4, height: box.height + 4,
+            boxShadow: '0 0 0 2px white, 0 0 0 6px #2563eb, 0 0 0 200vmax rgb(0 0 0 / 55%)',
+          }} />
+          <Pointer aria-hidden size={32} strokeWidth={3} className="absolute text-white" style={{
+            left: destination ? box.right + 10 : box.left + box.width / 2 - 16,
+            top: destination ? box.top + box.height / 2 - 16 : box.bottom + 10,
+          }} />
+        </>}
+      </Dialog.Overlay>
+
       <Dialog.Content lang={lang} data-guide="" className="fixed left-1/2 top-1/2 z-[81] max-h-[90vh] w-[min(34rem,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-background p-5 text-base text-foreground shadow-xl sm:p-7"
+        style={box ? destination ? { left: Math.min(innerWidth - 280, Math.max(innerWidth / 2, box.right + 48 + 272)) } : { top: '56%', maxHeight: '72vh' } : undefined}
         onInteractOutside={e => e.preventDefault()} onCloseAutoFocus={e => { e.preventDefault(); trigger.current?.focus() }}>
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-2 font-semibold text-primary"><BookOpen size={20} /> Monika Engineers</span>
