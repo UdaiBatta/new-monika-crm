@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ApiError } from '@monika/api-client'
 import { App } from './App'
+import { guideKey } from './shell/Guide'
 import { AuthProvider } from './auth'
 import type { Platform } from './platform'
 
@@ -62,7 +63,9 @@ function fakeServer(opts: { twoFactor?: boolean; forbidden?: string[]; startSign
   return { platform, server }
 }
 
-function mount(fake: Fake) {
+const preference = guideKey('sales@example.test', BASE)
+function mount(fake: Fake, firstVisit = false) {
+  if (!firstVisit) localStorage.setItem(preference, 'en')
   return render(
     <AuthProvider platform={fake.platform} initialServerUrl={BASE}>
       <App />
@@ -82,6 +85,35 @@ afterEach(() => {
 })
 
 describe('desktop app', () => {
+  it('offers the tour on first login and replays it in any language without writing records', async () => {
+    localStorage.removeItem(preference)
+    const fake = fakeServer({ forbidden: ['/api/resource/ToDo'] })
+    mount(fake, true)
+    await signIn()
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByText('हिन्दी'))
+    fireEvent.click(screen.getByText('शुरू करें'))
+    expect(screen.getByText('काम कहाँ से शुरू करें')).toBeTruthy()
+    fireEvent.click(screen.getByText('आगे'))
+    expect(screen.getByText('नई पूछताछ दर्ज करने से पहले जाँचें')).toBeTruthy()
+    fireEvent.click(screen.getByText('ਪੰਜਾਬੀ'))
+    expect(screen.getByText('ਨਵੀਂ ਪੁੱਛਗਿੱਛ ਦਰਜ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਜਾਂਚੋ')).toBeTruthy()
+    fireEvent.click(screen.getByText('ਪਿੱਛੇ'))
+    fireEvent.click(screen.getByText('English'))
+    while (screen.queryByRole('button', { name: 'Next' })) fireEvent.click(screen.getByText('Next'))
+    fireEvent.click(screen.getByText('Finish'))
+    expect(localStorage.getItem(preference)).toBe('en')
+    cleanup()
+    mount(fake, true)
+    fireEvent.click(await screen.findByRole('button', { name: 'Guide' }))
+    fireEvent.click(screen.getByText('ਪੰਜਾਬੀ'))
+    fireEvent.click(screen.getByText('ਸ਼ੁਰੂ ਕਰੋ'))
+    fireEvent.click(screen.getByText('ਅੱਗੇ'))
+    fireEvent.click(screen.getByText('ਖੋਲ੍ਹੋ'))
+    expect(await screen.findByText('New enquiry')).toBeTruthy()
+    expect(fake.server.calls.some(c => c.path.includes('/api/resource/') && c.method !== 'GET')).toBe(false)
+    expect(guideKey('other@example.test', BASE)).not.toBe(preference)
+  })
   it('opens on the in-app sign-in screen', async () => {
     mount(fakeServer())
     expect(await screen.findByLabelText('Email or username')).toBeTruthy()

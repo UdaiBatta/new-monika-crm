@@ -15,6 +15,7 @@ import { PageErrorBoundary } from './PageErrorBoundary'
 import { QuickSearch } from './QuickSearch'
 import { useNavPermissions } from './permissions'
 import { useTheme } from './theme'
+import { Guide, guideKey } from './Guide'
 
 // Adapted from docs/reference/Pasted-text-3-sidebar-with-chrome-like-tabs.txt (SidebarWithTabs): dark sidebar,
 // Chrome-like tabs and a rounded workspace. Changes from the reference: tabs are real workspace places (routes and
@@ -285,7 +286,7 @@ function TabStrip() {
 
 function TopBar({ onSearch }: { onSearch: () => void }) {
   const ws = useWorkspace()
-  const { serverUrl } = useAuth()
+  const { serverUrl, state } = useAuth()
   const place = describe(ws.active.path)
   const local = /^http:\/\/(127\.|localhost)/.test(serverUrl)
   return (
@@ -302,7 +303,8 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
           </span>
         ))}
       </nav>
-      {local && <span className="rounded-full border border-warning/40 bg-warning-soft px-2.5 py-0.5 text-[11px] font-medium text-warning" title={`Server: ${serverUrl}`}>Local development server · test data</span>}
+      {local && <span className="rounded-full border border-warning/40 bg-warning-soft px-2.5 py-0.5 text-sm font-medium text-warning" title={`Server: ${serverUrl}`}>Local · test data</span>}
+      {state.status === 'signed-in' && <Guide accountKey={guideKey(state.user.email, serverUrl)} />}
       <button onClick={onSearch} className="flex h-8 w-64 items-center gap-2 rounded-md border border-border bg-muted px-2.5 text-[13px] text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
         <Search className="size-4" /> Search records…
         <kbd className="ml-auto rounded border border-border bg-background px-1.5 text-[11px]">Ctrl K</kbd>
@@ -343,7 +345,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (!e.ctrlKey) return
+      if (!e.ctrlKey || document.querySelector('[data-guide]')) return
       const k = e.key.toLowerCase()
       if (k === 'k') setSearching(true)
       else if (k === 'w') ws.close(ws.state.activeId)
