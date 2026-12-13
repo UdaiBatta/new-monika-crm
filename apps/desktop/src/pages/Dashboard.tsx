@@ -158,7 +158,7 @@ function KpiGroups({ d }: { d: OwnerDashboard }) {
     },
   ]
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div className="grid gap-4 @min-[54rem]:grid-cols-3">
       {groups.map((g) => (
         <section key={g.title} className="rounded-xl border border-border bg-background p-2 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
           <h2 className="m-0 px-3 pt-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{g.title}</h2>
@@ -203,17 +203,17 @@ function Attention({ d }: { d: OwnerDashboard }) {
       {list.length === 0 ? (
         <Empty>{complete ? 'Nothing needs attention right now.' : 'Some sections are not available to your role, so this list may be incomplete.'}</Empty>
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        <ul className="m-0 grid list-none gap-2 p-0 @min-[44rem]:grid-cols-2 @min-[76rem]:grid-cols-3">
           {list.map((a) => {
             const S = SEVERITY[a.severity]
             return (
-              <li key={a.key} className={cn('flex gap-2.5 rounded-lg border p-2.5', S.ring)}>
+              <li key={a.key} className={cn('flex min-w-0 items-start gap-2.5 rounded-lg border p-3 [overflow-wrap:anywhere]', S.ring)}>
                 <S.icon className={cn('mt-0.5 size-4', S.cls)} aria-label={S.label} />
                 <div className="min-w-0 flex-1">
-                  <p className="m-0 text-[13px] font-semibold text-foreground">{a.title}</p>
-                  <p className="m-0 text-xs text-muted-foreground">{a.why}</p>
+                  <p className="m-0 text-sm font-semibold text-foreground">{a.title}</p>
+                  <p className="m-0 text-sm text-muted-foreground">{a.why}</p>
                 </div>
-                <Button variant="outline" size="sm" className="shrink-0 self-center" onClick={() => (a.record ? ws.openTab(a.to) : ws.navigate(a.to))}>
+                <Button variant="outline" size="sm" className="shrink-0 self-center text-sm" onClick={() => (a.record ? ws.openTab(a.to) : ws.navigate(a.to))}>
                   {a.action} <ArrowRight />
                 </Button>
               </li>
@@ -238,7 +238,7 @@ function SalesPerformance({ d }: { d: OwnerDashboard }) {
           const sparse = days.length <= 6
           return (
             <div className="flex flex-col gap-4">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 @min-[36rem]:grid-cols-4">
                 {[
                   ['Total', inr(s.total)],
                   ['Invoices', String(s.invoices)],
@@ -288,10 +288,10 @@ function SalesPerformance({ d }: { d: OwnerDashboard }) {
 function Table({ head, children }: { head: { label: string; right?: boolean }[]; children: ReactNode }) {
   return (
     <div className="-mx-4 overflow-x-auto">
-      <table className="w-full border-collapse text-[13px]">
+      <table className="w-full border-collapse text-[13px] [&_td]:whitespace-normal [&_td]:[overflow-wrap:anywhere]">
         <thead>
           <tr className="border-y border-border bg-muted text-left text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-            {head.map((h) => <th key={h.label} className={cn('static bg-transparent px-4 py-2 font-semibold whitespace-nowrap', h.right && 'text-right')}>{h.label}</th>)}
+            {head.map((h) => <th key={h.label} className={cn('static bg-transparent px-4 py-2 font-semibold whitespace-normal', h.right && 'text-right')}>{h.label}</th>)}
           </tr>
         </thead>
         <tbody className="[&_td]:border-b [&_td]:border-border [&_td]:px-4 [&_td]:py-2 [&_tr:last-child_td]:border-0">{children}</tbody>
@@ -305,16 +305,20 @@ function Body({ d }: { d: OwnerDashboard }) {
     <div className="flex flex-col gap-4">
       <KpiGroups d={d} />
 
-      <div className="grid gap-4 xl:grid-cols-12">
-        <div className="xl:col-span-7"><SalesPerformance d={d} /></div>
-        <div className="xl:col-span-5"><Attention d={d} /></div>
+      <Attention d={d} />
+
+      <div className="grid gap-4 @min-[58rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <SalesPerformance d={d} />
+        <Card title="Pipeline by stage" note="Open deals at expected value · not sales" to="/opportunities">
+          <Show m={d.pipeline}>{(p) => <Bars rows={p.byStage.map((x) => ({ label: x.status, value: x.value, sub: `${x.count} ${x.count === 1 ? 'deal' : 'deals'}` }))} format={inr} empty="No open deals." />}</Show>
+        </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 @min-[58rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Card title="Enquiries" note={`Created ${d.period.label.toLowerCase()}`} to="/enquiries">
           <Show m={d.enquiries}>
             {(e) => e.total === 0 ? <Empty>No enquiries in this period.</Empty> : (
-              <div className="flex flex-col gap-4">
+              <div className="grid gap-4 @min-[58rem]:grid-cols-2">
                 <Bars rows={e.byStatus.map((x) => ({ label: x.status, value: x.count }))} format={String} empty="" />
                 <div>
                   <h3 className="m-0 mb-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">By source</h3>
@@ -327,13 +331,10 @@ function Body({ d }: { d: OwnerDashboard }) {
         <Card title="Quotations" note={`Created ${d.period.label.toLowerCase()} · incl. GST`} to="/quotations">
           <Show m={d.quotations}>{(q) => <Bars rows={q.byStatus.map((x) => ({ label: x.status, value: x.value, sub: `${x.count} ${x.count === 1 ? 'quotation' : 'quotations'}` }))} format={inr} empty="No quotations in this period." />}</Show>
         </Card>
-        <Card title="Pipeline by stage" note="Open deals at expected value · not sales" to="/opportunities">
-          <Show m={d.pipeline}>{(p) => <Bars rows={p.byStage.map((x) => ({ label: x.status, value: x.value, sub: `${x.count} ${x.count === 1 ? 'deal' : 'deals'}` }))} format={inr} empty="No open deals." />}</Show>
-        </Card>
       </div>
 
-      <div className="grid gap-4 2xl:grid-cols-12">
-        <Card className="2xl:col-span-7" title="Orders to deliver" note="Confirmed sales orders by promised date, oldest first" to="/orders?view=open">
+      <div className="grid gap-4 @min-[80rem]:grid-cols-12">
+        <Card className="@min-[80rem]:col-span-7" title="Orders to deliver" note="Confirmed sales orders by promised date, oldest first" to="/orders?view=open">
           <Show m={d.orders}>
             {(o) => o.count === 0 ? <Empty>No orders waiting for delivery.</Empty> : (
               <Table head={[{ label: 'Order' }, { label: 'Customer' }, { label: 'Promised' }, { label: 'Delivered', right: true }, { label: 'Value', right: true }]}>
@@ -350,7 +351,7 @@ function Body({ d }: { d: OwnerDashboard }) {
             )}
           </Show>
         </Card>
-        <Card className="2xl:col-span-5" title="Inventory health" note="All warehouses, as of today" to="/products">
+        <Card className="@min-[80rem]:col-span-5" title="Inventory health" note="All warehouses, as of today" to="/products">
           <Show m={d.inventory}>
             {(i) => (
               <div className="flex flex-col gap-3">
@@ -378,11 +379,11 @@ function Body({ d }: { d: OwnerDashboard }) {
         </Card>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-12">
-        <Card className="xl:col-span-7" title="Customer receivables" note="Unpaid submitted invoices, as of today, by how late they are" to="/invoices?view=outstanding">
+      <div className="grid gap-4 @min-[62rem]:grid-cols-12">
+        <Card className="@min-[62rem]:col-span-7" title="Customer receivables" note="Unpaid submitted invoices, as of today, by how late they are" to="/invoices?view=outstanding">
           <Show m={d.receivables}>
             {(r) => r.invoices === 0 ? <Empty>No unpaid invoices.</Empty> : (
-              <div className="grid gap-5 md:grid-cols-2">
+              <div className="grid gap-5 @min-[36rem]:grid-cols-2">
                 <Bars rows={r.ageing.map((b) => ({ label: b.label, value: b.amount }))} format={inr} empty="" />
                 <div>
                   <h3 className="m-0 mb-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">Largest balances</h3>
@@ -400,7 +401,7 @@ function Body({ d }: { d: OwnerDashboard }) {
             )}
           </Show>
         </Card>
-        <Card className="xl:col-span-5" title="Cash and supplier obligations" note={`Collected ${d.period.label.toLowerCase()}; payables as of today`}>
+        <Card className="@min-[62rem]:col-span-5" title="Cash and supplier obligations" note={`Collected ${d.period.label.toLowerCase()}; payables as of today`}>
           <ul className="m-0 flex list-none flex-col gap-3 p-0 text-[13px]">
             <li><Show m={d.collected}>{(c) => <div className="flex items-baseline justify-between gap-3"><span className="text-muted-foreground">Collected from customers ({c.payments})</span><strong className="text-[15px] tabular-nums">{inr(c.total)}</strong></div>}</Show></li>
             <Show m={d.payables}>
@@ -416,8 +417,8 @@ function Body({ d }: { d: OwnerDashboard }) {
         </Card>
       </div>
 
-      <div className="grid gap-4 2xl:grid-cols-12">
-        <Card className="2xl:col-span-7" title="Recent changes to business records" note="The latest changes to each kind of document. Not a full audit log.">
+      <div className="grid gap-4 @min-[80rem]:grid-cols-12">
+        <Card className="@min-[80rem]:col-span-7" title="Recent changes to business records" note="The latest changes to each kind of document. Not a full audit log.">
           <Show m={d.recent}>
             {(rc) => rc.length === 0 ? <Empty>No records yet.</Empty> : (
               <ul className="m-0 flex list-none flex-col p-0">
@@ -431,7 +432,7 @@ function Body({ d }: { d: OwnerDashboard }) {
             )}
           </Show>
         </Card>
-        <Card className="2xl:col-span-5" title="Team activity" note="Created in the period; open deals as of today">
+        <Card className="@min-[80rem]:col-span-5" title="Team activity" note="Created in the period; open deals as of today">
           <Show m={d.team}>
             {(t) => t.length === 0 ? <Empty>No team activity in this period.</Empty> : (
               <Table head={[{ label: 'Person' }, { label: 'Enquiries', right: true }, { label: 'Deals', right: true }, { label: 'Quoted', right: true }]}>
@@ -456,8 +457,8 @@ function Body({ d }: { d: OwnerDashboard }) {
 function Skeleton() {
   return (
     <div className="flex animate-pulse flex-col gap-4" aria-label="Loading the company's figures" role="status">
-      <div className="grid gap-4 lg:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="h-44 rounded-xl bg-muted" />)}</div>
-      <div className="grid gap-4 xl:grid-cols-12"><div className="h-64 rounded-xl bg-muted xl:col-span-7" /><div className="h-64 rounded-xl bg-muted xl:col-span-5" /></div>
+      <div className="grid gap-4 @min-[54rem]:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="h-44 rounded-xl bg-muted" />)}</div>
+      <div className="grid gap-4 @min-[62rem]:grid-cols-12"><div className="h-64 rounded-xl bg-muted @min-[62rem]:col-span-7" /><div className="h-64 rounded-xl bg-muted @min-[62rem]:col-span-5" /></div>
     </div>
   )
 }
@@ -469,7 +470,7 @@ export function Dashboard() {
   const name = state.status === 'signed-in' ? state.user.fullName || state.user.email : ''
   const p = periodFor(period)
   return (
-    <div className="mx-auto max-w-[1600px] px-6 pt-5 pb-8">
+    <div className="@container mx-auto px-6 pt-5 pb-8">
       <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="m-0 text-[22px] font-semibold tracking-tight text-foreground">Business overview</h1>
