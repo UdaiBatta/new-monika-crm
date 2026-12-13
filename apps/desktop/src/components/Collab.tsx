@@ -41,27 +41,40 @@ export function PresenceBar({ doctype, name, editing = false, opened, onReload }
   if (!p) return null
   const changed = !!opened && !!p.modified && !sameVersion(opened, p.modified) && p.modified_by.toLowerCase() !== me.toLowerCase()
   const editors = p.viewers.filter((v) => v.editing)
+  const people = [...editors, ...p.viewers.filter((v) => !v.editing)]
   if (!changed && p.viewers.length === 0) return null
   return (
-    <div className="flex flex-col gap-2" aria-live="polite">
+    <div className="flex min-w-0 flex-col gap-2 text-base [overflow-wrap:anywhere]" aria-live="polite">
       {changed && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-[13px]">
-          <AlertTriangle className="size-4 text-warning" />
-          <span><strong>{p.modified_by_name || p.modified_by}</strong> saved this at {time(p.modified)}, after you opened it.{editing ? ' Saving now would be refused; reload first (your unsaved changes will be lost).' : ''}</span>
-          <Button size="sm" variant="outline" onClick={onReload}><RefreshCw /> Reload</Button>
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2">
+          <AlertTriangle className="size-5 shrink-0 text-danger" />
+          <span className="min-w-0 flex-1"><strong className="block text-danger">New version available</strong>{p.modified_by_name || p.modified_by} saved this at {time(p.modified)}, after you opened it.{editing ? ' Copy your changes first. Reloading will discard them.' : ''}</span>
+          <Button variant="outline" onClick={onReload}><RefreshCw /> Reload</Button>
         </div>
       )}
       {p.viewers.length > 0 && (
-        <div className={cn('flex flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px]', editors.length ? 'border-warning/40 bg-warning-soft' : 'border-border bg-muted')}>
-          <Eye className="size-4 text-muted-foreground" />
-          <span className="text-muted-foreground">Also open now:</span>
-          {p.viewers.map((v) => (
-            <span key={v.user} title={v.user} className="inline-flex items-center gap-1 rounded-full bg-background px-2 py-0.5 text-xs font-medium">
-              {v.editing && <PencilLine className="size-3 text-warning" />}{v.name}{v.editing ? ' (editing)' : ''}
+        <details className={cn('group rounded-lg border px-3 py-2', editors.length ? 'border-warning/40 bg-warning-soft' : 'border-border bg-muted')}>
+          <summary className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md focus-visible:ring-2 focus-visible:ring-ring">
+            <span key={people.map(v => v.user).join('|')} aria-hidden="true" className="presence-group flex shrink-0 -space-x-2">
+              {people.slice(0, 3).map(v => (
+                <span key={v.user} className="grid size-9 place-items-center rounded-full border-2 border-background bg-primary text-sm font-semibold text-primary-foreground">
+                  {(v.name || v.user).trim().split(/\s+/).slice(0, 2).map(word => word.charAt(0)).join('').toUpperCase()}
+                </span>
+              ))}
             </span>
+            <span className="min-w-0 flex-1">Also open now · {people.length}
+              <strong className="block">{editors.length ? `${editors[0]!.name || editors[0]!.user} is editing${editors.length > 1 ? ' with ' + (editors.length - 1) + ' more' : ''}` : 'Viewing only'}</strong>
+            </span>
+            <span className="text-sm font-semibold group-open:hidden">Show team</span>
+            <span className="hidden text-sm font-semibold group-open:inline">Hide team</span>
+          </summary>
+          {people.map(v => (
+            <div key={v.user} className="flex items-center gap-2 border-t border-border py-2">
+              {v.editing ? <PencilLine className="size-5 shrink-0 text-warning" /> : <Eye className="size-5 shrink-0" />}
+              <span>{v.name} {v.editing ? '(editing)' : '(viewing)'}<span className="block text-sm">{v.user}</span></span>
+            </div>
           ))}
-          {editors.length > 0 && <span className="text-xs text-muted-foreground">If you both save, only the first save is kept; the other is told and nothing is mixed.</span>}
-        </div>
+        </details>
       )}
     </div>
   )

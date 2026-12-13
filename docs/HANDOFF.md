@@ -1,5 +1,19 @@
 # Monika Engineers platform – handoff for a new chat (2026-12-13)
 
+## Staff usability and enquiry intake decisions
+
+Design for 15–20 staff with mixed technical experience. Apply these acceptance checks to Windows, Android and iPhone as screens are developed.
+
+- Give each step one obvious next action. Use everyday verbs, explain blocked actions, preserve drafts and confirm before discarding work or posting documents.
+- Keep actions in one row with single-line labels. Move secondary actions into More on narrow screens. Keep the primary action visible.
+- Keep labels, step order and outcomes consistent across devices. Use stacked record summaries in place of wide tables and a tab picker for overflow. No sideways scrolling or clipped controls.
+- Group people on the same record with overlapping initials and a single gentle fade. Show who is editing and let staff expand the group for names and accounts. Keep conflict warnings visible. Respect reduced motion.
+- Use shared components, colours and visible focus rings. Test touch, keyboard, light and dark themes, long names, phone text enlargement and Windows scaling at 125% and 150%.
+- Aim for 16px body text and at least 14px labels at regular weight or heavier. Never shrink text to fit actions.
+- Pair urgency with words and colour. Use red for overdue or blocked, amber for needs review, blue for in progress and green for complete. Explain what to do next.
+
+Approved duplicate review for the shared inbox (pending integration). Match the request separately from the customer. Compare products, quantities, references and timing across numbers. Show the responsible employee and last actual response when available and permitted. Offer Open enquiry, Link message and Create separate enquiry. Keep source messages, prevent repeat imports by source message ID and never silently merge requests. A returning customer can have a new requirement. The existing server contact guard still needs adaptation.
+
 Paste this file into the new chat, or tell the new chat: "Read D:\new_monika_erp\platform\docs\HANDOFF.md first."
 
 ## What the business wants (owner's words, summarised)

@@ -129,6 +129,14 @@
   &::-webkit-scrollbar { display: none; }
 }
 
+@keyframes presence-in {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .presence-group { animation: presence-in 180ms ease-out; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: 0ms !important; animation-duration: 0ms !important; }
 }

@@ -355,7 +355,12 @@ describe('working on the same records', () => {
     expect(create.disabled).toBe(false)
     // open the existing one instead
     fireEvent.click(screen.getByRole('link', { name: 'Asha Rao' }))
-    expect(await screen.findByText(/Also open now/)).toBeTruthy()
+    const team = (await screen.findByText(/Also open now/)).closest('details')!
+    expect(team.open).toBe(false)
+    expect(screen.getByText('Priya Shah is editing')).toBeTruthy()
+    fireEvent.click(screen.getByText('Show team'))
+    expect(team.open).toBe(true)
+    expect(screen.getByText('priya@example.test')).toBeTruthy()
     expect(screen.getByText(/Priya Shah \(editing\)/)).toBeTruthy()
     expect(screen.getByText(/saved this at/)).toBeTruthy()
     expect(screen.getByRole('button', { name: /Reload/ })).toBeTruthy()
