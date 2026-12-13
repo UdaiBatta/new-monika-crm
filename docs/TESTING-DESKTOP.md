@@ -94,7 +94,7 @@ For an existing local bench, back up the development site and run
 `bench --site monika.localhost execute monika_erp.setup.enquiry_fields` from the bench before upgrading clients. New installs and migrations include these fields.
 
 1. On first sign-in for this account and server on this device, choose English, हिन्दी or ਪੰਜਾਬੀ. Later dismisses the guide. Guide on the top bar starts it again.
-2. Use Next and Back. Change language during a step. Open a module, then use Guide to resume. Closing and reopening restarts the guide.
+2. Select Quick tour or a specific section. Click the highlighted sidebar link or Open. The guide stays visible and follows the controls inside that section. Next on a sidebar step skips that module. Try Quotations → Open → Next → Next → Open to see customer search, product search and Save draft without creating a document. Change language while touring. Closing and reopening restarts the guide.
 3. In CRM → Enquiries open a synthetic lead. Choose Business enquiry and PO received - delivery pending. Tick On hold. A reason and review date are required in the desktop form. Save labels.
 4. Return to the list and filter by On hold or Review due. Remove the hold and save again. Check the original stage remains. Use Recent changes to see prior edits.
 

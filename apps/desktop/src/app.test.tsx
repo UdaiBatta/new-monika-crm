@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { ApiError } from '@monika/api-client'
 import { App } from './App'
 import { guideKey } from './shell/Guide'
+import { lessons, moreLessons } from './shell/guide-copy'
+import { NAV } from './routes'
 import { AuthProvider } from './auth'
 import type { Platform } from './platform'
 
@@ -85,6 +87,13 @@ afterEach(() => {
 })
 
 describe('desktop app', () => {
+  it('has translated guidance for every sidebar route', () => {
+    const topics = [...lessons, ...moreLessons].filter(l => l.path)
+    expect(topics.map(l => l.path).sort()).toEqual(NAV.flatMap(group => group.items.map(i => i.path)).sort())
+    for (const topic of topics) for (const tip of topic.tips) {
+      expect(tip.text.en && tip.text.hi && tip.text.pa).toBeTruthy()
+    }
+  })
   it('offers the tour on first login and replays it in any language without writing records', async () => {
     localStorage.removeItem(preference)
     const fake = fakeServer({ forbidden: ['/api/resource/ToDo'] })
@@ -110,10 +119,44 @@ describe('desktop app', () => {
     fireEvent.click(screen.getByText('ਸ਼ੁਰੂ ਕਰੋ'))
     fireEvent.click(screen.getByText('ਅੱਗੇ'))
     fireEvent.click(screen.getByText('ਖੋਲ੍ਹੋ'))
-    expect(await screen.findByRole('button', { name: 'New enquiry' })).toBeTruthy()
+    await screen.findByText(/ਫ਼ੋਨ, ਕੰਪਨੀ/)
+    fireEvent.click(screen.getByText('English'))
+    expect(screen.getByText(/Search by phone, company/)).toBeTruthy()
+    fireEvent.click(screen.getByText('Next'))
+    expect(screen.getByText(/Choose On hold/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Close guide' }))
     expect(fake.server.calls.some(c => c.path.includes('/api/resource/') && c.method !== 'GET')).toBe(false)
     expect(guideKey('other@example.test', BASE)).not.toBe(preference)
   })
+  it('walks from Quotations into the editor without creating a document', async () => {
+    const fake = fakeServer({ startSignedIn: true, forbidden: ['/api/resource/ToDo', '/api/resource/CRM Lead'] })
+    mount(fake)
+    fireEvent.click(await screen.findByRole('button', { name: 'Guide' }))
+    fireEvent.click(screen.getByText('English'))
+    await waitFor(() => expect((screen.getByText('Start') as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.queryByRole('option', { name: 'My tasks' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Guide topic'), { target: { value: '/quotations' } })
+    fireEvent.click(screen.getByText('Start'))
+    const click = (label: string) => fireEvent.click(screen.getByRole('button', { name: label }))
+    expect(screen.getByText('Review a quotation')).toBeTruthy()
+    click('Open')
+    await screen.findByText(/Find an existing quotation/)
+    click('Next')
+    click('Next')
+    await screen.findByText(/Select New quotation/)
+    click('Open')
+    await screen.findByText(/Search by customer name/)
+    click('Next')
+    await screen.findByText(/Search by item code/)
+    click('Next')
+    await screen.findByText(/Save draft stores/)
+    click('Back')
+    click('Back')
+    click('Back')
+    await screen.findByText(/Select New quotation/)
+    expect(fake.server.calls.some(c => c.method !== 'GET' && c.path.includes('/api/resource/'))).toBe(false)
+  })
+
   it('opens on the in-app sign-in screen', async () => {
     mount(fakeServer())
     expect(await screen.findByLabelText('Email or username')).toBeTruthy()

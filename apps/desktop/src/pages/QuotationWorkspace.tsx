@@ -294,7 +294,7 @@ export function QuotationWorkspace() {
           <Badge tone={status === 'Cancelled' || status === 'Lost' ? 'danger' : status === 'Draft' || status === 'New' ? 'warning' : status === 'Ordered' ? 'success' : 'info'}>{status}</Badge>
           {dirty && <span className="text-xs text-warning">Unsaved changes</span>}
           {editable && (
-            <Button variant="outline" onClick={save} disabled={!dirty || problems.length > 0 || !!busy} title="Ctrl+S">
+            <Button data-guide-save="" variant="outline" onClick={save} disabled={!dirty || problems.length > 0 || !!busy} title="Ctrl+S">
               {busy === 'save' ? <Loader2 className="animate-spin" /> : <Save />} Save draft
             </Button>
           )}

@@ -19,7 +19,7 @@ export function Card({ title, note, to, children, className }: { title: string; 
     <section className={cn('flex min-w-0 flex-col rounded-xl border border-border bg-background p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]', className)}>
       <header className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <h2 className="m-0 text-[14px] font-semibold text-foreground">{title}</h2>
+          <h2 data-guide-card={title} className="m-0 text-[14px] font-semibold text-foreground">{title}</h2>
           {note && <p className="m-0 mt-0.5 text-xs text-muted-foreground">{note}</p>}
         </div>
         {to && <Link to={to} className="flex shrink-0 items-center gap-0.5 text-xs font-medium no-underline hover:underline">View all <ChevronRight className="size-3.5" /></Link>}
@@ -47,7 +47,7 @@ export function InventoryOverview() {
           <h1 className="m-0 text-[22px] font-semibold tracking-tight text-foreground">Inventory overview</h1>
           <p className="m-0 mt-0.5 text-[13px] text-muted-foreground">Stock, receiving and dispatch across all warehouses · live from ERPNext</p>
         </div>
-        <Button variant="outline" size="sm" onClick={reload}><RefreshCw /> Refresh</Button>
+        <Button data-guide-refresh="" variant="outline" size="sm" onClick={reload}><RefreshCw /> Refresh</Button>
       </header>
       {r.status === 'loading' && <div className="grid animate-pulse gap-4 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-24 rounded-xl bg-muted" />)}</div>}
       {r.status === 'error' && <ErrorPanel error={r.error} onRetry={reload} />}
