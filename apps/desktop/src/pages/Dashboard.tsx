@@ -332,8 +332,8 @@ function Body({ d }: { d: OwnerDashboard }) {
         </Card>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-12">
-        <Card className="xl:col-span-7" title="Orders to deliver" note="Confirmed sales orders by promised date, oldest first" to="/orders?view=open">
+      <div className="grid gap-4 2xl:grid-cols-12">
+        <Card className="2xl:col-span-7" title="Orders to deliver" note="Confirmed sales orders by promised date, oldest first" to="/orders?view=open">
           <Show m={d.orders}>
             {(o) => o.count === 0 ? <Empty>No orders waiting for delivery.</Empty> : (
               <Table head={[{ label: 'Order' }, { label: 'Customer' }, { label: 'Promised' }, { label: 'Delivered', right: true }, { label: 'Value', right: true }]}>
@@ -350,7 +350,7 @@ function Body({ d }: { d: OwnerDashboard }) {
             )}
           </Show>
         </Card>
-        <Card className="xl:col-span-5" title="Inventory health" note="All warehouses, as of today" to="/products">
+        <Card className="2xl:col-span-5" title="Inventory health" note="All warehouses, as of today" to="/products">
           <Show m={d.inventory}>
             {(i) => (
               <div className="flex flex-col gap-3">
@@ -416,8 +416,8 @@ function Body({ d }: { d: OwnerDashboard }) {
         </Card>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-12">
-        <Card className="xl:col-span-7" title="Recent changes to business records" note="The latest changes to each kind of document. Not a full audit log.">
+      <div className="grid gap-4 2xl:grid-cols-12">
+        <Card className="2xl:col-span-7" title="Recent changes to business records" note="The latest changes to each kind of document. Not a full audit log.">
           <Show m={d.recent}>
             {(rc) => rc.length === 0 ? <Empty>No records yet.</Empty> : (
               <ul className="m-0 flex list-none flex-col p-0">
@@ -431,7 +431,7 @@ function Body({ d }: { d: OwnerDashboard }) {
             )}
           </Show>
         </Card>
-        <Card className="xl:col-span-5" title="Team activity" note="Created in the period; open deals as of today">
+        <Card className="2xl:col-span-5" title="Team activity" note="Created in the period; open deals as of today">
           <Show m={d.team}>
             {(t) => t.length === 0 ? <Empty>No team activity in this period.</Empty> : (
               <Table head={[{ label: 'Person' }, { label: 'Enquiries', right: true }, { label: 'Deals', right: true }, { label: 'Quoted', right: true }]}>

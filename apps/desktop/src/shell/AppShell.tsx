@@ -369,7 +369,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Sidebar collapsed={collapsed} onToggle={toggle} />
         <div className="relative flex min-w-0 flex-1 flex-col overflow-clip">
           <TabStrip />
-          <main className="flex-1 overflow-clip bg-sidebar pr-3 pb-3">
+          {/* Let this flex item shrink below its content height so the workspace can scroll. */}
+          <main className="min-h-0 flex-1 overflow-clip bg-sidebar pr-3 pb-3">
             <div className={cn('flex h-full flex-col overflow-clip rounded-b-2xl rounded-tr-2xl bg-background', !first && 'rounded-tl-2xl')}>
               <TopBar onSearch={() => setSearching(true)} />
               <div ref={scroller} className="workspace min-h-0 flex-1 overflow-auto" key={ws.state.activeId}>
