@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { Ban, CheckCircle2, Copy, FilePlus2, Loader2, PackageCheck, Plus, RefreshCw, Save, Send, Trash2 } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, Copy, FilePlus2, Loader2, PackageCheck, Plus, RefreshCw, Save, Send, Trash2 } from 'lucide-react'
 import { isApiError } from '@monika/api-client'
 import {
+  isDuplicateRefusal,
+  openRequestsFor,
   amendDoc, cancelDoc, contactsAndAddresses, getPurchaseOrder, inrCompact, linkedRecords, loadPurchasingOverview, localDay, purchaseTaxTemplates, savePurchaseOrder,
   saveSupplier, searchPurchaseItems, searchSuppliers, submitDoc, validatePurchaseOrder, createRequirement, addPartyAddress, addPartyContact, purchaseInvoiceFrom, purchaseOrderFromRequirement,
   type LinkGroup, type PurchaseOrderDoc, type PurchaseOrderDraft,
@@ -25,19 +27,47 @@ function useRunner() {
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
   const [notice, setNotice] = useState<string>()
+  const [refused, setRefused] = useState(false) // the server refused a duplicate: offer the owner's override
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label)
     setError(undefined)
     setNotice(undefined)
+    setRefused(false)
     try {
       await fn()
     } catch (e) {
+      setRefused(isDuplicateRefusal(e))
       setError(errorText(e, 'Something went wrong. Nothing was changed.'))
     } finally {
       setBusy(undefined)
     }
   }
-  return { busy, error, notice, setNotice, run }
+  return { busy, error, notice, setNotice, run, refused }
+}
+
+/** Shown after the server refused a duplicate. Only the owner's account may go ahead; others get a clear refusal. */
+export function CreateAnyway({ refused, busy, onClick }: { refused: boolean; busy: boolean; onClick: () => void }) {
+  if (!refused) return null
+  return <div><Button variant="outline" disabled={busy} onClick={onClick}>Create anyway (owner only)</Button></div>
+}
+
+/** Open purchase requests that already include the chosen items, so the same thing is not requested twice. */
+function AlreadyRequested({ codes }: { codes: string[] }) {
+  const { client } = useAuth()
+  const key = codes.slice().sort().join('|')
+  const [open] = useAsync(() => openRequestsFor(client, key ? key.split('|') : []), [client, key])
+  if (open.status !== 'ok' || !open.data.length) return null
+  return (
+    <div role="alert" className="flex flex-col gap-1.5 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-[13px]">
+      <div className="flex items-center gap-1.5 font-medium"><AlertTriangle className="size-4 text-warning" /> Already requested and not yet ordered:</div>
+      {open.data.map((r) => (
+        <div key={r.name + r.item_code} className="flex flex-wrap items-center gap-2">
+          <RecordLink to={recordPath('Material Request', r.name)} className="font-medium">{r.name}</RecordLink>
+          <span className="text-xs text-muted-foreground">{r.item_code} · {r.qty} · needed by {r.schedule_date} · {r.status} · by {r.owner_name}</span>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 export function Messages({ error, notice }: { error?: string | undefined; notice?: string | undefined }) {
@@ -349,7 +379,7 @@ export function NewRequirement() {
   const [sp] = useSearchParams()
   const { client } = useAuth()
   const ws = useWorkspace()
-  const { busy, error, run } = useRunner()
+  const { busy, error, run, refused } = useRunner()
   const [due, setDue] = useState('')
   const [lines, setLines] = useState<{ key: string; item_code: string; item_name: string; qty: number }[]>(() => (sp.get('item') ? [{ key: key(), item_code: sp.get('item')!, item_name: '', qty: Number(sp.get('qty')) || 1 }] : []))
   useEffect(() => ws.setDirty(lines.length > 0), [lines.length]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -370,8 +400,17 @@ export function NewRequirement() {
             <Button variant="ghost" size="icon" aria-label={`Remove ${l.item_code}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Trash2 /></Button>
           </div>
         ))}
-        <div><Button disabled={!due || !lines.length || !!busy} onClick={() => run('save', async () => { const mr = await createRequirement(client, { schedule_date: due, items: lines.map(({ item_code, qty: q }) => ({ item_code, qty: q })) }); ws.setDirty(false); ws.navigate(recordPath('Material Request', mr)) })}>{busy ? <Loader2 className="animate-spin" /> : <Save />} Save draft requirement</Button></div>
-        <Messages error={error} />
+        <AlreadyRequested codes={lines.map((l) => l.item_code)} />
+        {(() => {
+          const save = (allowDuplicate: boolean) => run('save', async () => { const mr = await createRequirement(client, { schedule_date: due, items: lines.map(({ item_code, qty: q }) => ({ item_code, qty: q })), allowDuplicate }); ws.setDirty(false); ws.navigate(recordPath('Material Request', mr)) })
+          return (
+            <>
+              <div><Button disabled={!due || !lines.length || !!busy} onClick={() => save(false)}>{busy ? <Loader2 className="animate-spin" /> : <Save />} Save draft requirement</Button></div>
+              <Messages error={error} />
+              <CreateAnyway refused={refused} busy={!!busy} onClick={() => save(true)} />
+            </>
+          )
+        })()}
       </section>
     </div>
   )
@@ -387,7 +426,7 @@ export function SupplierForm() {
   const isNew = name === 'new'
   const { client } = useAuth()
   const ws = useWorkspace()
-  const { busy, error, run } = useRunner()
+  const { busy, error, run, refused } = useRunner()
   const [f, setF] = useState({ supplier_name: '', gst_category: 'Registered Regular', gstin: '', pan: '', modified: '' })
   const [dupes, setDupes] = useState(0)
   const [anyway, setAnyway] = useState(false)
@@ -415,6 +454,7 @@ export function SupplierForm() {
         {isNew && dupes > 0 && <label className="flex items-center gap-2 text-[13px] md:col-span-2"><input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} /> I checked these: this is a different supplier</label>}
         <div className="flex items-end"><Button disabled={!f.supplier_name.trim() || !!busy || (isNew && dupes > 0 && !anyway)} onClick={() => run('save', async () => { const saved = await saveSupplier(client, { ...(isNew ? {} : { name }), ...f }); ws.setDirty(false); ws.navigate(recordPath('Supplier', saved)) })}>{busy ? <Loader2 className="animate-spin" /> : <Save />} Save supplier</Button></div>
         <div className="md:col-span-2"><Messages error={error} /></div>
+        <CreateAnyway refused={refused} busy={!!busy} onClick={() => run('save', async () => { const saved = await saveSupplier(client, { ...f, allowDuplicate: true }); ws.setDirty(false); ws.navigate(recordPath('Supplier', saved)) })} />
       </section>
     </div>
   )

@@ -129,13 +129,29 @@ export async function searchPurchaseItems(c: FrappeClient, term: string, signal?
 export interface RequirementDraft {
   schedule_date: string
   items: { item_code: string; qty: number }[]
+  allowDuplicate?: boolean // owner only: create although the same request was raised in the last 24 hours
+}
+
+export interface OpenRequestLine {
+  name: string
+  status: string
+  schedule_date: string
+  item_code: string
+  qty: number
+  owner_name: string
+}
+
+/** Open purchase requests (draft, pending, partly ordered) that already include any of these items. */
+export async function openRequestsFor(c: FrappeClient, itemCodes: string[]): Promise<OpenRequestLine[]> {
+  if (!itemCodes.length) return []
+  return c.call<OpenRequestLine[]>('monika_erp.duplicates.open_requests', { item_codes: JSON.stringify(itemCodes) }, 'POST')
 }
 
 /** A purchase requirement as a draft Material Request (type Purchase). Submitting it is a separate, explicit step. */
 export async function createRequirement(c: FrappeClient, d: RequirementDraft): Promise<string> {
   if (!d.schedule_date) throw new ApiError('validation', 'Choose the date the items are needed by.')
   if (!d.items.length || d.items.some((i) => !i.item_code || !(i.qty > 0))) throw new ApiError('validation', 'Add at least one item with a quantity above zero.')
-  const doc = await saveDraft(c, 'Material Request', undefined, { material_request_type: 'Purchase', schedule_date: d.schedule_date, items: d.items.map((i) => ({ ...i, schedule_date: d.schedule_date })) })
+  const doc = await saveDraft(c, 'Material Request', undefined, { material_request_type: 'Purchase', schedule_date: d.schedule_date, items: d.items.map((i) => ({ ...i, schedule_date: d.schedule_date })) }, undefined, d.allowDuplicate)
   return s(doc['name'])
 }
 
@@ -158,13 +174,14 @@ export interface SupplierDraft {
   gst_category: string // e.g. Registered Regular, Unregistered (India Compliance validates the GSTIN against it)
   gstin?: string
   pan?: string
+  allowDuplicate?: boolean // owner only: create although one with the same GSTIN exists
 }
 
 export async function saveSupplier(c: FrappeClient, d: SupplierDraft): Promise<string> {
   if (!d.supplier_name.trim()) throw new ApiError('validation', 'Enter the supplier name.')
   if (d.gst_category === 'Registered Regular' && !d.gstin) throw new ApiError('validation', 'A registered supplier needs a GSTIN.')
   const body: Row = { supplier_name: d.supplier_name.trim(), gst_category: d.gst_category, gstin: d.gstin?.trim().toUpperCase() || null, pan: d.pan?.trim().toUpperCase() || null, ...(d.supplier_group ? { supplier_group: d.supplier_group } : {}) }
-  return s((await saveDraft(c, 'Supplier', d.name, body, d.modified))['name'])
+  return s((await saveDraft(c, 'Supplier', d.name, body, d.modified, d.allowDuplicate))['name'])
 }
 
 export interface AddressDraft {

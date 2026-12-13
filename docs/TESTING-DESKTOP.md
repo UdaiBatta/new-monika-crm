@@ -67,6 +67,9 @@
 5. **Recent changes** at the bottom of records: who changed which field, from what to what (ERPNext version history; switched on for quotations by monika_erp).
 6. Enquiries → **New enquiry**: while typing, existing enquiries with the same email, phone (spacing ignored) or a similar organisation appear; creating one anyway needs a tick. Same for new suppliers (name, GSTIN).
 7. CRM → **Possible duplicates**: enquiries sharing an email or phone, customers/suppliers sharing a GSTIN. Nothing is merged automatically.
+8. **The server also refuses duplicates** (monika_erp `duplicates.py`), so the check holds when two people press Create in the same second or something other than the app writes: a second enquiry with the same email or phone, a customer with the same GSTIN/email/phone, a supplier with the same GSTIN, or a purchase request with exactly the same items, quantities and needed-by date raised in the last 24 h. The message names the existing record and who entered it. Similar names are only warned about, never refused. Editing an old record is never blocked by duplicates that already existed.
+9. After a refusal, **Create anyway (owner only)** appears. Only an owner account (System Manager) can use it; the new record gets a comment saying who allowed it.
+10. Purchasing → **New requirement**: when you add an item, open requests that already include it are listed (number, quantity, needed-by date, who raised it).
 
 The server part is the project's own Frappe app `backend/apps/monika_erp` (installed with `backend/provision/80-install-monika-erp.sh`; restart the backend after installing).
 
@@ -79,6 +82,7 @@ The server part is the project's own Frappe app `backend/apps/monika_erp` (insta
 
 ## Known gaps (not bugs in the app)
 - **Stock User cannot create receipts/deliveries from orders**: ERPNext refuses because that role has no read access to the company address used by the mapping. Fixing it means granting the role Address read in ERPNext's Role Permission Manager – a permission decision for you. Use owner.test meanwhile.
+- **Database setting**: MariaDB 11.6+ (the dev box runs 11.8) has `innodb_snapshot_isolation` on by default, which makes simultaneous creates of the same kind of record fail while ERPNext numbers them. It is now OFF (`backend/provision/10-system.sh`, MariaDB 10.x behaviour). Any production server must use the same setting or MariaDB 10.6–11.4.
 - Concurrent dispatch of the same units (ISSUE-001): the app now shows a clear "someone else changed the same stock – nothing was saved, reload" message instead of a server error, and never retries on its own. The server-side fix (retry/idempotency) is not built: receiving and dispatch are **not production-ready**.
 - Sales and supplier invoices are created from orders/receipts/deliveries; their lines are not edited in the app (cancel and amend the source, or edit in ERPNext).
 - Not verified by clicking through in the Windows app by me: purchasing and finance screens are covered by automated UI tests and live tests only (see the report).

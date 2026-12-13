@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Loader2, Plus, RefreshCw } from 'lucide-react'
 import { isApiError } from '@monika/api-client'
-import { createEnquiry, possibleDuplicates, type DuplicateHit } from '@monika/domain'
+import { createEnquiry, isDuplicateRefusal, possibleDuplicates, type DuplicateHit } from '@monika/domain'
 import { useAuth } from '@/auth'
 import { DuplicateCheck } from '@/components/Collab'
 import { Button } from '@/components/ui/button'
@@ -9,7 +9,7 @@ import { useAsync } from '@/hooks'
 import { Badge, ErrorPanel } from '@/ui'
 import { RecordLink, recordPath, useWorkspace } from '@/workspace'
 import { Field, input } from './QuotationWorkspace'
-import { Messages } from './Purchasing'
+import { CreateAnyway, Messages } from './Purchasing'
 
 export function NewEnquiry() {
   const { client } = useAuth()
@@ -17,9 +17,25 @@ export function NewEnquiry() {
   const [f, setF] = useState({ first_name: '', last_name: '', organization: '', email: '', mobile_no: '' })
   const [hits, setHits] = useState<DuplicateHit[]>([])
   const [anyway, setAnyway] = useState(false)
+  const [refused, setRefused] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const set = (patch: Partial<typeof f>) => (setF((x) => ({ ...x, ...patch })), setAnyway(false), ws.setDirty(true))
+  const set = (patch: Partial<typeof f>) => (setF((x) => ({ ...x, ...patch })), setAnyway(false), setRefused(false), ws.setDirty(true))
+  const create = async (allowDuplicate: boolean) => {
+    setBusy(true)
+    setError(undefined)
+    setRefused(false)
+    try {
+      const name = await createEnquiry(client, f, allowDuplicate)
+      ws.setDirty(false)
+      ws.navigate(recordPath('CRM Lead', name))
+    } catch (e) {
+      setRefused(isDuplicateRefusal(e))
+      setError(isApiError(e) ? e.message : 'The enquiry was not created.')
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <div className="mx-auto flex max-w-[860px] flex-col gap-4 p-6">
       <header>
@@ -40,21 +56,10 @@ export function NewEnquiry() {
           </label>
         )}
         <div className="md:col-span-2">
-          <Button disabled={busy || !f.first_name.trim() || (hits.length > 0 && !anyway)} onClick={async () => {
-            setBusy(true)
-            setError(undefined)
-            try {
-              const name = await createEnquiry(client, f)
-              ws.setDirty(false)
-              ws.navigate(recordPath('CRM Lead', name))
-            } catch (e) {
-              setError(isApiError(e) ? e.message : 'The enquiry was not created.')
-            } finally {
-              setBusy(false)
-            }
-          }}>{busy ? <Loader2 className="animate-spin" /> : <Plus />} Create enquiry</Button>
+          <Button disabled={busy || !f.first_name.trim() || (hits.length > 0 && !anyway)} onClick={() => create(false)}>{busy ? <Loader2 className="animate-spin" /> : <Plus />} Create enquiry</Button>
         </div>
         <div className="md:col-span-2"><Messages error={error} /></div>
+        <div className="md:col-span-2"><CreateAnyway refused={refused} busy={busy} onClick={() => create(true)} /></div>
       </section>
     </div>
   )

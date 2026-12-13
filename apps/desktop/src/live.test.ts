@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { FrappeClient, PasswordSession, createFetchCredentials, type SecureStore } from '@monika/api-client'
-import { createEnquiry, findDuplicates, getQuotation, heartbeat, leaveRecord, possibleDuplicates, recentChanges, addPerson, generatePassword, listPeople, listWorkingGroups, setEnabled, setGroups, applyTaxTemplate, createRequirement, getPurchaseOrder, ledgerEntries, loadFinanceOverview, loadPurchasingOverview, paymentFor, purchaseInvoiceFrom, purchaseOrderFromRequirement, runReport, salesInvoiceFrom, savePurchaseOrder, saveSupplier, submitDoc, createStockDraft, openLines, serialHistory, serialsInStock, submitStockDocument, addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
+import { insertAllowingDuplicate, isDuplicateRefusal, openRequestsFor, createEnquiry, findDuplicates, getQuotation, heartbeat, leaveRecord, possibleDuplicates, recentChanges, addPerson, generatePassword, listPeople, listWorkingGroups, setEnabled, setGroups, applyTaxTemplate, createRequirement, getPurchaseOrder, ledgerEntries, loadFinanceOverview, loadPurchasingOverview, paymentFor, purchaseInvoiceFrom, purchaseOrderFromRequirement, runReport, salesInvoiceFrom, savePurchaseOrder, saveSupplier, submitDoc, createStockDraft, openLines, serialHistory, serialsInStock, submitStockDocument, addInteraction, amendQuotation, availabilityFor, cancelQuotation, listInteractions, makeSalesOrder, saveQuotation, submitQuotation, itemActivity, linkedRecords, listCustomers, listDeals, listItems, listLeads, listDeliveryNotes, listSalesInvoices, listSalesOrders, loadDashboard, loadOwnerDashboard, lookupScanned, periodFor, stockForItems } from '@monika/domain'
 
 const BASE = process.env['MONIKA_LIVE_URL']
 const USER = process.env['MONIKA_DEV_USER'] ?? ''
@@ -553,14 +553,47 @@ describe.skipIf(!BASE || !process.env['MONIKA_FINANCE_USER'])('live: two people 
   it('finds an existing enquiry by email, phone or organisation before a second one is created', async () => {
     const c = await as('OWNER')
     const tag = Date.now().toString(36)
-    const first = await createEnquiry(c, { first_name: 'Duplicate', last_name: 'Check', organization: `Synthetic Dup ${tag} Pvt Ltd`, email: `dup.${tag}@example.test`, mobile_no: '+91 98765 43210' })
+    const phone = `9${String(Date.now()).slice(-9)}` // unique: the server refuses a second enquiry with the same phone
+    const first = await createEnquiry(c, { first_name: 'Duplicate', last_name: 'Check', organization: `Synthetic Dup ${tag} Pvt Ltd`, email: `dup.${tag}@example.test`, mobile_no: `+91 ${phone.slice(0, 5)} ${phone.slice(5)}` })
     const byEmail = await findDuplicates(c, 'CRM Lead', { email: `DUP.${tag}@example.test` })
     expect(byEmail.map((h) => [h.name, h.reason])).toEqual([[first, expect.stringContaining('same email')]])
-    expect((await findDuplicates(c, 'CRM Lead', { phone: '9876543210' })).map((h) => h.name)).toContain(first)
+    expect((await findDuplicates(c, 'CRM Lead', { phone })).map((h) => h.name)).toContain(first)
     expect((await findDuplicates(c, 'CRM Lead', { organization: `Dup ${tag}` })).map((h) => h.name)).toContain(first)
     expect(await findDuplicates(c, 'CRM Lead', { email: `someone.else.${tag}@example.test` })).toEqual([])
     await expect(createEnquiry(c, { first_name: 'No contact' })).rejects.toMatchObject({ code: 'validation' })
     const groups = await possibleDuplicates(c)
     expect(groups.some((g) => g.doctype === 'CRM Lead' && g.reason === 'same email' && g.names.length > 1)).toBe(true) // the earlier synthetic "Concurrency Probe" pair
+  }, 60_000)
+
+  it('the server refuses a second enquiry with the same email or phone, even when 8 are created in the same instant; only the owner can override', async () => {
+    const owner = await as('OWNER')
+    const sales = await as('DEV')
+    const tag = Date.now().toString(36)
+    const email = `same.instant.${tag}@example.test`
+    const tries = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => createEnquiry(i % 2 ? sales : owner, { first_name: 'Same', last_name: `Instant ${i}`, email })))
+    const made = tries.filter((r) => r.status === 'fulfilled')
+    expect(made).toHaveLength(1)
+    expect(tries.filter((r) => r.status === 'rejected' && isDuplicateRefusal(r.reason))).toHaveLength(7)
+    const first = (made[0] as PromiseFulfilledResult<string>).value
+    // the same email typed differently is still the same person
+    const again = await createEnquiry(sales, { first_name: 'Same', email: email.toUpperCase() }).catch((e: unknown) => e)
+    expect(isDuplicateRefusal(again)).toBe(true)
+    expect((again as Error).message).toContain(first)
+    // only the owner may create it on purpose
+    await expect(createEnquiry(sales, { first_name: 'Same', email }, true)).rejects.toMatchObject({ code: 'forbidden' })
+    const second = await insertAllowingDuplicate(owner, 'CRM Lead', { first_name: 'Same', last_name: 'On purpose', email })
+    expect(second['name']).not.toBe(first)
+  }, 60_000)
+
+  it('a purchase request repeated within a day is refused, and open requests for the same item are listed', async () => {
+    const buyer = await as('PURCHASE')
+    const qty = 100 + (Date.now() % 800) // unique per run
+    const draft = { schedule_date: '2027-01-15', items: [{ item_code: 'SYN-PLC-40', qty }] }
+    const mr = await createRequirement(buyer, draft)
+    const again = await createRequirement(buyer, draft).catch((e: unknown) => e)
+    expect(isDuplicateRefusal(again)).toBe(true)
+    expect((again as Error).message).toContain(mr)
+    expect(await createRequirement(buyer, { ...draft, items: [{ item_code: 'SYN-PLC-40', qty: qty + 1 }] })).not.toBe(mr) // a different quantity is a different request
+    expect((await openRequestsFor(buyer, ['SYN-PLC-40'])).map((r) => r.name)).toContain(mr)
   }, 60_000)
 })

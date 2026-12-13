@@ -31,6 +31,9 @@ Eight simultaneous requests against the same record, on the Frappe development s
 ## Client-side gate (2026-10-20)
 The shared API client maps `QueryDeadlockError` / `TimestampMismatchError` to a `conflict` error with the message "Someone else changed the same stock at the same moment. Nothing was saved – reload and try again." It never replays the request. This makes the failure understandable; it does **not** fix the lost-but-valid requests or add idempotency. Status stays OPEN.
 
+## Finding (2026-12-13): MariaDB snapshot isolation
+Eight simultaneous enquiry creates failed the same way (7× `QueryDeadlockError`, MariaDB error 1020 "Record has changed since last read in table 'tabSeries'"). Cause: MariaDB 11.6+ defaults `innodb_snapshot_isolation=ON`; Frappe's naming series and stock code assume the MariaDB 10.x behaviour (wait for the row lock). With the setting OFF (now in `backend/provision/10-system.sh`) the 8 creates gave exactly 1 record and 7 controlled refusals. **The three stock races above have not been re-run with the setting OFF yet**; they may now behave differently. Status stays OPEN until they are re-run.
+
 ## Where the fix will live
 The custom Frappe app `monika_erp` (to be created): thin whitelisted methods around receive/reserve/dispatch, with idempotency table and bounded retry. The desktop and mobile clients treat any non-2xx response on these calls as "not done" and show the controlled error.
 

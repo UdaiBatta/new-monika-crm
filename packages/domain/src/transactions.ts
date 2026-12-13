@@ -35,10 +35,27 @@ export async function amendDoc(c: FrappeClient, doctype: string, cancelledName: 
  * stamp when the user opened it: ERPNext then refuses the save (TimestampMismatchError → a "conflict" error) if anyone
  * saved in between, so nobody silently overwrites someone else's change. Updates must pass it.
  */
-export async function saveDraft(c: FrappeClient, doctype: string, name: string | undefined, body: Row, opened?: string): Promise<Row> {
+export async function saveDraft(c: FrappeClient, doctype: string, name: string | undefined, body: Row, opened?: string, allowDuplicate = false): Promise<Row> {
   const path = `/api/resource/${encodeURIComponent(doctype)}`
+  if (!name && allowDuplicate) return insertAllowingDuplicate(c, doctype, body)
   if (!name) return (await c.request<{ data: Row }>('POST', path, { body })).data
   return (await c.request<{ data: Row }>('PUT', `${path}/${encodeURIComponent(name)}`, { body: opened ? { ...body, modified: opened } : body })).data
+}
+
+/**
+ * The server refuses a second enquiry, customer or supplier with the same email, phone or GSTIN, and a repeated
+ * purchase request (backend/apps/monika_erp/duplicates.py). Only the owner (System Manager) may create one on purpose.
+ */
+/** The server refused this because the same record already exists (the owner may still create it on purpose). */
+export const isDuplicateRefusal = (e: unknown) => e instanceof ApiError && JSON.stringify(e.details ?? '').includes('DuplicateRecordError')
+
+export async function insertAllowingDuplicate(c: FrappeClient, doctype: string, body: Row): Promise<Row> {
+  try {
+    return await c.call<Row>('monika_erp.duplicates.insert_allowing_duplicate', { doc: JSON.stringify({ ...body, doctype }) }, 'POST')
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'forbidden') throw new ApiError('forbidden', 'Only the owner can create a second record with the same details. Open the existing one instead.', e.status, e.details)
+    throw e
+  }
 }
 
 /**

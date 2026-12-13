@@ -1,4 +1,5 @@
 import { ApiError, type FilterTuple, type FrappeClient } from '@monika/api-client'
+import { saveDraft } from './transactions'
 
 /**
  * Working on the same records as colleagues:
@@ -130,12 +131,11 @@ export interface NewEnquiry {
   mobile_no?: string
 }
 
-export async function createEnquiry(c: FrappeClient, e: NewEnquiry): Promise<string> {
+export async function createEnquiry(c: FrappeClient, e: NewEnquiry, allowDuplicate = false): Promise<string> {
   if (!e.first_name.trim()) throw new ApiError('validation', "Enter the contact's first name.")
   if (!e.email?.trim() && !e.mobile_no?.trim()) throw new ApiError('validation', 'Enter an email or a phone number, so the enquiry can be followed up (and duplicates found).')
   const body = { first_name: e.first_name.trim(), last_name: e.last_name?.trim() || null, organization: e.organization?.trim() || null, email: e.email?.trim().toLowerCase() || null, mobile_no: e.mobile_no?.trim() || null }
-  const res = await c.request<{ data: Row }>('POST', '/api/resource/CRM Lead', { body })
-  return s(res.data['name'])
+  return s((await saveDraft(c, 'CRM Lead', undefined, body, undefined, allowDuplicate))['name'])
 }
 
 export interface DuplicateGroup {

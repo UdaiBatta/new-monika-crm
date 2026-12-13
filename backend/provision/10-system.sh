@@ -29,6 +29,10 @@ character-set-server     = utf8mb4
 collation-server         = utf8mb4_unicode_ci
 innodb_buffer_pool_size  = 512M
 skip-name-resolve
+# MariaDB 11.6+ turns this on by default. Frappe numbers new records (tabSeries) in a way that then fails with
+# "Record has changed since last read" whenever two people create the same kind of record at once. Off = the
+# MariaDB 10.x behaviour Frappe is built for: the second create waits a few milliseconds instead of failing.
+innodb_snapshot_isolation = OFF
 
 [mysql]
 default-character-set    = utf8mb4

@@ -256,7 +256,7 @@ describe('finance and purchasing screens', () => {
   })
 
   it('purchase order editor: needs a supplier, an item and a date before saving; ERPNext prices and totals it on save', async () => {
-    const po = { name: 'PUR-ORD-9', docstatus: 0, status: 'Draft', supplier: 'SUP-1', supplier_name: 'Synthetic Supplier', transaction_date: '2026-10-20', schedule_date: '2026-11-30', taxes_and_charges: '', items: [{ name: 'r1', item_code: 'SYN-1', item_name: 'Synthetic item', qty: 2, uom: 'Nos', rate: 50, amount: 100 }], taxes: [], net_total: 100, total_taxes_and_charges: 0, grand_total: 100, per_received: 0, per_billed: 0, gst_category: 'Unregistered', place_of_supply: '03-Punjab', modified: '2026-10-20 10:00:00' }
+    const po = { name: 'PUR-ORD-9', docstatus: 0, status: 'Draft', supplier: 'SUP-1', supplier_name: 'Synthetic Supplier', transaction_date: '2026-10-20', schedule_date: '2099-11-30', taxes_and_charges: '', items: [{ name: 'r1', item_code: 'SYN-1', item_name: 'Synthetic item', qty: 2, uom: 'Nos', rate: 50, amount: 100 }], taxes: [], net_total: 100, total_taxes_and_charges: 0, grand_total: 100, per_received: 0, per_billed: 0, gst_category: 'Unregistered', place_of_supply: '03-Punjab', modified: '2026-10-20 10:00:00' }
     const fake = fakeServer({
       extra: (method, path) => {
         if (path.includes('/api/resource/Purchase Taxes and Charges Template')) return json(200, { data: [{ name: 'Input GST In-state - MTC', tax_category: 'In-State' }] })
@@ -278,12 +278,12 @@ describe('finance and purchasing screens', () => {
     fireEvent.mouseDown(await screen.findByRole('option', { name: /SYN-1/ }))
     expect(screen.getByText(/Choose the expected delivery date/)).toBeTruthy()
     expect((save as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText('Expected delivery'), { target: { value: '2026-11-30' } })
+    fireEvent.change(screen.getByLabelText('Expected delivery'), { target: { value: '2099-11-30' } })
     fireEvent.change(screen.getByLabelText('Quantity for SYN-1'), { target: { value: '2' } })
     fireEvent.click(save)
     expect(await screen.findByText(/Draft saved/)).toBeTruthy()
     const body = JSON.parse(fake.server.calls.find((c) => c.method === 'POST' && c.path === '/api/resource/Purchase Order')!.body)
-    expect(body).toMatchObject({ supplier: 'SUP-1', schedule_date: '2026-11-30', items: [{ item_code: 'SYN-1', qty: 2 }] })
+    expect(body).toMatchObject({ supplier: 'SUP-1', schedule_date: '2099-11-30', items: [{ item_code: 'SYN-1', qty: 2 }] })
     expect(body.items[0].rate).toBeUndefined() // no rate typed: ERPNext's buying price
     expect(await screen.findByRole('button', { name: /Submit/ })).toBeTruthy()
   })
